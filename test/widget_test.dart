@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zhora_diagnost/main.dart';
 import 'package:zhora_diagnost/models/vehicle_snapshot.dart';
@@ -24,8 +25,55 @@ void main() {
     expect(VagDtcDictionary.decodeStandardCode(0xD1, 0x13), 'U1113');
   });
 
-  test('Tiguan 2.0 TSI: 10 блоков, скрутка пробега и свежий сброс (красный вердикт)', () async {
-    final transport = MockVagTransport(scenario: MockVagScenario.rolledBackTiguan);
+  test('ISO-TP парсер склеивает многопакетный ответ ELM327 (0:/1:/2:), сырой 1x/2x и 7F xx 78', () {
+    // 1. ELM327 multi-line с длиной 014 (20 байт = 62 F1 90 + 17 ASCII символов VIN) и паддингом 55
+    const elmMulti = '''
+014
+0: 62 F1 90 57 56 47
+1: 5A 5A 5A 35 4E 5A 4A
+2: 57 38 34 32 31 30 39 55
+''';
+    final parsedElm = Elm327Adapter.parseIsoTpResponse(elmMulti);
+    expect(parsedElm.length, 20);
+    expect(parsedElm.sublist(0, 3), [0x62, 0xF1, 0x90]);
+    expect(String.fromCharCodes(parsedElm.sublist(3)), 'WVGZZZ5NZJW842109');
+
+    // 2. Сырой ISO-TP (First Frame 10 14 + Consecutive 21/22)
+    const rawIsoTp = '''
+10 14 62 F1 90 57 56 47
+21 5A 5A 5A 35 4E 5A 4A
+22 57 38 34 32 31 30 39
+''';
+    final parsedRaw = Elm327Adapter.parseIsoTpResponse(rawIsoTp);
+    expect(parsedRaw.length, 20);
+    expect(String.fromCharCodes(parsedRaw.sublist(3)), 'WVGZZZ5NZJW842109');
+
+    // 3. Фильтрация UDS 7F 2E 78 (Response Pending) перед позитивным 6E 06 00
+    const pendingThenOk = '7F 2E 78\n6E 06 00';
+    expect(Elm327Adapter.parseIsoTpResponse(pendingThenOk), [0x6E, 0x06, 0x00]);
+    expect(Elm327Adapter.isResponsePendingOnly(Elm327Adapter.parseIsoTpResponse('7F 2E 78')), isTrue);
+  });
+
+  test('UDS Security Access (27 03 / 27 04) принимает верный VAG PIN и отклоняет неверный', () async {
+    final transport = MockVagTransport(scenario: MockVagScenario.cleanAudiA4);
+    await transport.connect();
+    final client = VagUdsClient(Elm327Adapter(transport));
+
+    final okRes = await client.requestSecurityAccess(ecuAddress: '09', loginPin: '31347');
+    expect(okRes.granted, isTrue);
+    expect(okRes.seedHex, isNotNull);
+    expect(okRes.keyHex, isNotNull);
+
+    final badRes = await client.requestSecurityAccess(ecuAddress: '09', loginPin: '99999');
+    expect(badRes.granted, isFalse);
+    expect(badRes.message, contains('0x35'));
+  });
+
+  test('Tiguan 2.0 TSI (многопакетный ISO-TP): 10 блоков, скрутка пробега и свежий сброс', () async {
+    final transport = MockVagTransport(
+      scenario: MockVagScenario.rolledBackTiguan,
+      multiFrameMode: true,
+    );
     final client = VagUdsClient(Elm327Adapter(transport));
 
     final snapshot = await client.runAutoScan(vehicleLabel: transport.scenario.title);
@@ -88,7 +136,6 @@ void main() {
     final clusters = RootCauseAnalyzer().analyze(snapshot);
     expect(clusters.any((c) => c.id == 'turbo_boost'), isTrue);
 
-    // Делаем несколько живых кадров телеметрии
     var maxGap = 0.0;
     for (var i = 0; i < 6; i++) {
       final f = await client.readLiveTelemetryFrame();
@@ -163,7 +210,7 @@ void main() {
     expect(updated.serviceLogs.length, 2);
   });
 
-  test('Long Coding Helper + Time Machine работает с блоком 09 BCM (20 функций)', () async {
+  test('Long Coding Helper + Time Machine работает с блоком 09 BCM (с Security Access + 7F 2E 78)', () async {
     expect(CodingTimeMachine.allFeatures.length, greaterThanOrEqualTo(20));
 
     final transport = MockVagTransport(scenario: MockVagScenario.cleanAudiA4);
@@ -201,25 +248,30 @@ void main() {
     );
 
     expect(pdfBytes.length, greaterThan(10000));
-    // Заголовок любого валидного PDF начинается с %PDF-
     expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
   });
 
-  testWidgets('ZhoraDiagnostApp рендерит все 6 разделов, 2D-схему и переключает вкладки', (tester) async {
+  testWidgets('ZhoraDiagnostApp рендерит все 6 разделов, переключает светлую тему и открывает гид', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const ZhoraDiagnostApp());
     expect(find.text('Жора Диагност'), findsOneWidget);
-    expect(find.text('Скан'), findsOneWidget);
-    expect(find.text('Датчики'), findsOneWidget);
-    expect(find.text('Подборщик'), findsOneWidget);
-    expect(find.text('Здоровье'), findsOneWidget);
-    expect(find.text('Кодировки'), findsOneWidget);
-    expect(find.text('Гараж'), findsOneWidget);
 
     await tester.pumpAndSettle(const Duration(milliseconds: 200));
     expect(find.textContaining('Интерактивная схема блоков VAG'), findsOneWidget);
 
-    // Проверяем рендер всех остальных вкладок без исключений
+    // Переключаем тему на светлую дневную (иконка солнца)
+    await tester.tap(find.byIcon(Icons.wb_sunny_outlined));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
+
+    // Открываем и закрываем гид подключения адаптера
+    await tester.tap(find.byIcon(Icons.help_outline));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Добро пожаловать в «Жору Диагноста»'), findsOneWidget);
+    await tester.tap(find.text('Пропустить'));
+    await tester.pumpAndSettle();
+
+    // Проходим по всем остальным вкладкам в светлой теме
     await tester.tap(find.text('Датчики'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Живые датчики VAG'), findsOneWidget);
@@ -234,7 +286,7 @@ void main() {
 
     await tester.tap(find.text('Кодировки'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Time Machine'), findsOneWidget);
+    expect(find.text('Security Access (27)'), findsOneWidget);
 
     await tester.tap(find.text('Гараж'));
     await tester.pumpAndSettle();

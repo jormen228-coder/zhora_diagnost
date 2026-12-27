@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/vehicle_snapshot.dart';
 import '../../services/garage_repository.dart';
 import '../../services/pre_purchase_inspector.dart';
+import '../app_theme.dart';
 
 class GarageTab extends StatefulWidget {
   const GarageTab({
@@ -131,6 +132,7 @@ class _GarageTabState extends State<GarageTab> {
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
     final snap = widget.snapshot;
     if (snap == null) {
       return const Center(child: CircularProgressIndicator());
@@ -153,7 +155,6 @@ class _GarageTabState extends State<GarageTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // --- Карточка текущего авто в гараже ---
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -165,10 +166,10 @@ class _GarageTabState extends State<GarageTab> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF38BDF8).withValues(alpha: 0.16),
+                        color: p.accent.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(Icons.garage, color: Color(0xFF38BDF8), size: 28),
+                      child: Icon(Icons.garage, color: p.accent, size: 28),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -182,7 +183,7 @@ class _GarageTabState extends State<GarageTab> {
                           const SizedBox(height: 2),
                           Text(
                             'VIN: ${car.vin} • ${car.engineCode} • ${car.gearboxCode}',
-                            style: const TextStyle(fontSize: 12, color: Colors.white60),
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
                         ],
                       ),
@@ -210,7 +211,6 @@ class _GarageTabState extends State<GarageTab> {
         ),
         const SizedBox(height: 14),
 
-        // --- Напоминания ТО по пробегу ---
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -223,6 +223,7 @@ class _GarageTabState extends State<GarageTab> {
                 ),
                 const SizedBox(height: 12),
                 _MaintenanceBar(
+                  palette: p,
                   title: 'Масло двигателя (рекомендация TSI/TDI: раз в 7 500 км)',
                   progress: (oilSince / oilInterval).clamp(0.0, 1.0),
                   statusText: oilRemain > 0
@@ -232,6 +233,7 @@ class _GarageTabState extends State<GarageTab> {
                 ),
                 const SizedBox(height: 12),
                 _MaintenanceBar(
+                  palette: p,
                   title: 'Масло в КПП / DSG (раз в 60 000 км)',
                   progress: (dsgSince / dsgInterval).clamp(0.0, 1.0),
                   statusText: dsgRemain > 0
@@ -245,7 +247,6 @@ class _GarageTabState extends State<GarageTab> {
         ),
         const SizedBox(height: 16),
 
-        // --- Сервисная книжка (сохраняется в SharedPreferences) ---
         Row(
           children: [
             const Expanded(
@@ -266,20 +267,20 @@ class _GarageTabState extends State<GarageTab> {
           (log) => Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              leading: const Icon(Icons.build_circle_outlined, color: Color(0xFF4ADE80)),
+              leading: Icon(Icons.build_circle_outlined, color: p.ok),
               title: Text(log.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
               subtitle: Text(
                 '${log.date.toLocal().toString().substring(0, 10)} • '
                 '${PrePurchaseReport.formatNum(log.mileageKm)} км'
                 '${log.notes != null ? " • ${log.notes}" : ""}',
-                style: const TextStyle(fontSize: 12, color: Colors.white60),
+                style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
               trailing: Text(
                 '${PrePurchaseReport.formatNum(log.costRub)} ₽',
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'monospace',
                   fontWeight: FontWeight.bold,
-                  color: Color(0xFF38BDF8),
+                  color: p.accent,
                 ),
               ),
             ),
@@ -287,7 +288,6 @@ class _GarageTabState extends State<GarageTab> {
         ),
         const SizedBox(height: 16),
 
-        // --- Все авто в гараже ---
         if (widget.garage.vehicles.length > 1) ...[
           Text(
             'Все сохранённые автомобили в гараже (${widget.garage.vehicles.length})',
@@ -301,7 +301,10 @@ class _GarageTabState extends State<GarageTab> {
                 dense: true,
                 leading: const Icon(Icons.directions_car_outlined),
                 title: Text(v.name, style: const TextStyle(fontSize: 13.5)),
-                subtitle: Text('VIN: ${v.vin} • Записей ТО: ${v.serviceLogs.length}', style: const TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  'VIN: ${v.vin} • Записей ТО: ${v.serviceLogs.length}',
+                  style: TextStyle(fontSize: 12, color: p.textMuted),
+                ),
               ),
             ),
           ),
@@ -313,12 +316,14 @@ class _GarageTabState extends State<GarageTab> {
 
 class _MaintenanceBar extends StatelessWidget {
   const _MaintenanceBar({
+    required this.palette,
     required this.title,
     required this.progress,
     required this.statusText,
     required this.urgent,
   });
 
+  final AppPalette palette;
   final String title;
   final double progress;
   final String statusText;
@@ -326,7 +331,7 @@ class _MaintenanceBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = urgent ? const Color(0xFFF87171) : const Color(0xFF4ADE80);
+    final color = urgent ? palette.danger : palette.ok;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -345,7 +350,7 @@ class _MaintenanceBar extends StatelessWidget {
           child: LinearProgressIndicator(
             value: progress,
             minHeight: 8,
-            backgroundColor: Colors.white12,
+            backgroundColor: palette.gridLine,
             color: color,
           ),
         ),

@@ -99,16 +99,24 @@ class _MockEcuState {
 /// Честный программный эмулятор адаптера Vgate vLinker (ELM327/STN) + шины CAN/UDS автомобиля VAG.
 /// Поддерживает 10 блоков VAG, 6 сценариев авто, реальные UDS HEX-команды и живые Live Data PID.
 class MockVagTransport implements AdapterTransport {
-  MockVagTransport({MockVagScenario scenario = MockVagScenario.rolledBackTiguan})
-      : _scenario = scenario {
+  MockVagTransport({
+    MockVagScenario scenario = MockVagScenario.rolledBackTiguan,
+    this.multiFrameMode = true,
+  }) : _scenario = scenario {
     _loadScenario(scenario);
   }
+
+  /// Включает реалистичную отдачу длинных UDS-ответов (VIN, кодировка, ошибки)
+  /// в многопакетном формате ELM327 ISO-TP (`014\n0: ...\n1: ...\n2: ...`).
+  final bool multiFrameMode;
 
   MockVagScenario _scenario;
   bool _connected = false;
   String _activeTxHeader = '7E0';
   final List<TransportLogEntry> _logs = [];
   int _liveTick = 0;
+  final Map<String, List<int>> _pendingSeeds = {};
+  final Set<String> _unlockedModules = {};
 
   late String _vin;
   late double _batteryVoltageV;
@@ -236,7 +244,45 @@ class MockVagTransport implements AdapterTransport {
         parts.add(d.rawUdsHex.substring(4, 6));
         parts.add(_hex2(d.statusByte));
       }
-      return parts.join(' ');
+      return _maybeWrapIsoTp(parts);
+    }
+
+    // --- UDS Security Access (27 <level> / 27 <level+1> <4-byte key>) ---
+    if (cmd.startsWith('27 ')) {
+      final tokens = cmd.split(' ');
+      if (tokens.length >= 2) {
+        final subFn = int.tryParse(tokens[1], radix: 16) ?? 0;
+        if (subFn.isOdd) {
+          // Request Seed -> возвращаем 4-байтный seed
+          const seed = [0x4A, 0x9C, 0x12, 0xF0];
+          _pendingSeeds[_activeTxHeader] = seed;
+          return '67 ${_hex2(subFn)} ${seed.map(_hex2).join(' ')}';
+        } else if (tokens.length >= 6) {
+          // Send Key -> сверяем ключ с ожидаемым для текущего блока
+          final seed = _pendingSeeds[_activeTxHeader];
+          if (seed == null) return '7F 27 24'; // RequestSequenceError
+          final provided = [
+            int.parse(tokens[2], radix: 16),
+            int.parse(tokens[3], radix: 16),
+            int.parse(tokens[4], radix: 16),
+            int.parse(tokens[5], radix: 16),
+          ];
+          final ecuAddr = _txToAddress(_activeTxHeader);
+          final pin = _defaultPinForAddress(ecuAddr);
+          final expected = _computeSeedKey(seed, pin);
+          final ok = expected.length == 4 &&
+              provided[0] == expected[0] &&
+              provided[1] == expected[1] &&
+              provided[2] == expected[2] &&
+              provided[3] == expected[3];
+          if (ok) {
+            _unlockedModules.add(_activeTxHeader);
+            return '67 ${_hex2(subFn)}';
+          }
+          return '7F 27 35'; // InvalidKey
+        }
+      }
+      return '7F 27 13';
     }
 
     if (cmd.startsWith('19 04')) {
@@ -272,13 +318,13 @@ class MockVagTransport implements AdapterTransport {
       final did = cmd.substring(3).replaceAll(' ', '');
       switch (did) {
         case 'F190':
-          return '62 F1 90 ${_asciiToHex(_vin)}';
+          return _maybeWrapIsoTp(['62', 'F1', '90', ..._asciiToHex(_vin).split(' ')]);
         case 'F187':
-          return '62 F1 87 ${_asciiToHex(ecu.partNumber)}';
+          return _maybeWrapIsoTp(['62', 'F1', '87', ..._asciiToHex(ecu.partNumber).split(' ')]);
         case 'F189':
-          return '62 F1 89 ${_asciiToHex(ecu.swVersion)}';
+          return _maybeWrapIsoTp(['62', 'F1', '89', ..._asciiToHex(ecu.swVersion).split(' ')]);
         case '0600':
-          return '62 06 00 ${_formatSpacedHex(ecu.codingHex)}';
+          return _maybeWrapIsoTp(['62', '06', '00', ..._formatSpacedHex(ecu.codingHex).split(' ')]);
         case '2203':
           if (ecu.mileageKm == null) return '7F 22 31';
           final km = ecu.mileageKm!;
@@ -342,7 +388,8 @@ class MockVagTransport implements AdapterTransport {
         return '7F 2E 13';
       }
       ecu.codingHex = newHex;
-      return '6E 06 00';
+      // Эмулируем реальный отклик VAG ЭБУ: сначала 7F 2E 78 (Response Pending), затем 6E 06 00
+      return '7F 2E 78\n6E 06 00';
     }
 
     return '7F 00 11';
@@ -607,5 +654,73 @@ class MockVagTransport implements AdapterTransport {
       buf.add(compact.substring(i, i + 2));
     }
     return buf.join(' ');
+  }
+
+  /// Оборачивает ответы длиннее 7 байт в многопакетный ISO-TP формат ELM327:
+  /// `014\n0: 62 F1 90 57 56 47\n1: 5A 5A 5A 35 4E 5A 4A\n2: ...`
+  String _maybeWrapIsoTp(List<String> hexBytes) {
+    if (!multiFrameMode || hexBytes.length <= 7) {
+      return hexBytes.join(' ');
+    }
+    final lenHex = hexBytes.length.toRadixString(16).toUpperCase().padLeft(3, '0');
+    final lines = <String>[lenHex];
+
+    // Первый кадр ISO-TP (0:) несёт до 6 байт, последующие (1:, 2:, ...) — по 7 байт
+    var offset = 0;
+    var seq = 0;
+    while (offset < hexBytes.length) {
+      final chunkLen = seq == 0 ? 6 : 7;
+      final end = (offset + chunkLen).clamp(0, hexBytes.length);
+      final chunk = List<String>.from(hexBytes.sublist(offset, end));
+      // Добиваем последний CAN-фрейм паддингом 55, как делают реальные блоки VAG
+      while (chunk.length < chunkLen) {
+        chunk.add('55');
+      }
+      lines.add('${(seq & 0xF).toRadixString(16).toUpperCase()}: ${chunk.join(' ')}');
+      offset = end;
+      seq++;
+    }
+    return lines.join('\n');
+  }
+
+  static String _txToAddress(String txId) {
+    return switch (txId) {
+      '7E0' => '01',
+      '7E1' => '02',
+      '713' => '03',
+      '746' => '08',
+      '70E' => '09',
+      '715' => '15',
+      '714' => '17',
+      '710' => '19',
+      '717' => '22',
+      '712' => '44',
+      _ => '01',
+    };
+  }
+
+  static String _defaultPinForAddress(String addr) {
+    return switch (addr) {
+      '01' => '27971',
+      '03' => '40168',
+      '08' => '20103',
+      '09' => '31347',
+      '17' => '25327',
+      '19' => '20103',
+      '44' => '19249',
+      _ => '20103',
+    };
+  }
+
+  static List<int> _computeSeedKey(List<int> seed, String pinStr) {
+    final pin = int.tryParse(pinStr) ?? 31347;
+    final seedVal = (seed[0] << 24) | (seed[1] << 16) | (seed[2] << 8) | seed[3];
+    final keyVal = (seedVal + pin) & 0xFFFFFFFF;
+    return [
+      (keyVal >> 24) & 0xFF,
+      (keyVal >> 16) & 0xFF,
+      (keyVal >> 8) & 0xFF,
+      keyVal & 0xFF,
+    ];
   }
 }

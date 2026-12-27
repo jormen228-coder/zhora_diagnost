@@ -5,6 +5,7 @@ import 'package:printing/printing.dart';
 import '../../models/vehicle_snapshot.dart';
 import '../../services/pdf_report_generator.dart';
 import '../../services/pre_purchase_inspector.dart';
+import '../app_theme.dart';
 
 class BuyerCheckTab extends StatefulWidget {
   const BuyerCheckTab({
@@ -54,6 +55,7 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
     final snap = widget.snapshot;
     final rep = widget.report;
     if (snap == null || rep == null) {
@@ -61,9 +63,9 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
     }
 
     final (verdictColor, verdictIcon) = switch (rep.verdict) {
-      BuyerVerdictLevel.green => (const Color(0xFF4ADE80), Icons.verified),
-      BuyerVerdictLevel.yellow => (const Color(0xFFFBBF24), Icons.warning_amber_rounded),
-      BuyerVerdictLevel.red => (const Color(0xFFF87171), Icons.gpp_bad),
+      BuyerVerdictLevel.green => (p.ok, Icons.verified),
+      BuyerVerdictLevel.yellow => (p.warning, Icons.warning_amber_rounded),
+      BuyerVerdictLevel.red => (p.danger, Icons.gpp_bad),
     };
 
     final extraSum = _selectedExtras.fold<int>(0, (sum, e) => sum + e.costRub);
@@ -72,15 +74,14 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // --- Карточка итогового вердикта ---
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             gradient: LinearGradient(
               colors: [
-                verdictColor.withValues(alpha: 0.22),
-                const Color(0xFF161D29),
+                verdictColor.withValues(alpha: p.isDark ? 0.22 : 0.14),
+                p.card,
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -98,12 +99,12 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'ВЕРДИКТ АВТОПОДБОРЩИКА VAG',
                           style: TextStyle(
                             fontSize: 11,
                             letterSpacing: 1.1,
-                            color: Colors.white60,
+                            color: p.textMuted,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -121,16 +122,13 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                 ],
               ),
               const SizedBox(height: 12),
-              Text(
-                rep.recommendation,
-                style: const TextStyle(fontSize: 14, height: 1.4),
-              ),
+              Text(rep.recommendation, style: const TextStyle(fontSize: 14, height: 1.4)),
               const SizedBox(height: 14),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: Colors.black26,
+                  color: p.codeBg.withValues(alpha: p.isDark ? 0.7 : 0.8),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Wrap(
@@ -142,9 +140,9 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Итого обоснованный торг / вложения',
-                          style: TextStyle(fontSize: 11.5, color: Colors.white60),
+                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
                         ),
                         Text(
                           grandTotal == 0
@@ -197,7 +195,6 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
         ),
         const SizedBox(height: 16),
 
-        // --- Таблица сверки пробегов по блокам ---
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -206,7 +203,7 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.compare_arrows, color: Color(0xFF38BDF8)),
+                    Icon(Icons.compare_arrows, color: p.accent),
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
@@ -218,13 +215,13 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF87171).withValues(alpha: 0.2),
+                          color: p.danger.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
                           'Скрутка: −${PrePurchaseReport.formatNum(rep.mileageDiscrepancyKm)} км',
-                          style: const TextStyle(
-                            color: Color(0xFFF87171),
+                          style: TextStyle(
+                            color: p.danger,
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
                           ),
@@ -249,14 +246,12 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                             fontFamily: 'monospace',
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
-                            color: suspicious
-                                ? const Color(0xFFF87171)
-                                : const Color(0xFF4ADE80),
+                            color: suspicious ? p.danger : p.ok,
                           ),
                         ),
                         if (suspicious) ...[
                           const SizedBox(width: 6),
-                          const Icon(Icons.error, size: 16, color: Color(0xFFF87171)),
+                          Icon(Icons.error, size: 16, color: p.danger),
                         ],
                       ],
                     ),
@@ -268,10 +263,9 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
         ),
         const SizedBox(height: 16),
 
-        // --- Интерактивный Калькулятор торга (доп. визуальный осмотр) ---
         Card(
           child: ExpansionTile(
-            leading: const Icon(Icons.calculate_outlined, color: Color(0xFFFBBF24)),
+            leading: Icon(Icons.calculate_outlined, color: p.warning),
             title: const Text(
               'Калькулятор торга (отметьте дефекты при осмотре)',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
@@ -280,7 +274,7 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
               extraSum == 0
                   ? 'Добавьте замечания по кузову/резине — они попадут в PDF-отчёт'
                   : 'Добавлено к торгу: +${PrePurchaseReport.formatNum(extraSum)} ₽ (${_selectedExtras.length} п.)',
-              style: const TextStyle(fontSize: 12.5, color: Colors.white60),
+              style: TextStyle(fontSize: 12.5, color: p.textMuted),
             ),
             children: PrePurchaseReport.standardExtras.map((extra) {
               final checked = _selectedExtraIds.contains(extra.id);
@@ -298,9 +292,9 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                 title: Text(extra.title, style: const TextStyle(fontSize: 13.5)),
                 secondary: Text(
                   '+${PrePurchaseReport.formatNum(extra.costRub)} ₽',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'monospace',
-                    color: Color(0xFFFBBF24),
+                    color: p.warning,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -310,7 +304,6 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
         ),
         const SizedBox(height: 16),
 
-        // --- Детальный чек-лист проверок ---
         const Text(
           'Детальный чек-лист VAG',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
@@ -318,9 +311,9 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
         const SizedBox(height: 8),
         ...rep.checks.map((c) {
           final (color, icon) = switch (c.status) {
-            CheckStatus.ok => (const Color(0xFF4ADE80), Icons.check_circle_outline),
-            CheckStatus.warning => (const Color(0xFFFBBF24), Icons.warning_amber_rounded),
-            CheckStatus.critical => (const Color(0xFFF87171), Icons.cancel_outlined),
+            CheckStatus.ok => (p.ok, Icons.check_circle_outline),
+            CheckStatus.warning => (p.warning, Icons.warning_amber_rounded),
+            CheckStatus.critical => (p.danger, Icons.cancel_outlined),
           };
           return Card(
             margin: const EdgeInsets.only(bottom: 10),
@@ -336,11 +329,7 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                   ),
                   Text(
                     c.valueText,
-                    style: TextStyle(
-                      color: color,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
+                    style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13),
                   ),
                 ],
               ),
@@ -348,7 +337,7 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   c.details,
-                  style: const TextStyle(fontSize: 13, color: Colors.white70),
+                  style: TextStyle(fontSize: 13, color: p.textMuted),
                 ),
               ),
             ),

@@ -4,6 +4,7 @@ import '../../models/dtc_entry.dart';
 import '../../models/vehicle_snapshot.dart';
 import '../../protocol/vag_dtc_dictionary.dart';
 import '../../services/root_cause_analyzer.dart';
+import '../app_theme.dart';
 import 'car_topology_widget.dart';
 
 class ScanTab extends StatefulWidget {
@@ -31,6 +32,7 @@ class _ScanTabState extends State<ScanTab> {
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
     final snap = widget.snapshot;
     if (snap == null) {
       return const Center(child: CircularProgressIndicator());
@@ -44,50 +46,49 @@ class _ScanTabState extends State<ScanTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // --- Верхняя сводка по авто ---
         Wrap(
           spacing: 12,
           runSpacing: 12,
           children: [
             _MetricChip(
+              palette: p,
               icon: Icons.memory,
               label: 'Блоки VAG',
               value: '${snap.modules.where((m) => m.reachable).length}/${snap.modules.length}',
-              color: const Color(0xFF38BDF8),
+              color: p.accent,
             ),
             _MetricChip(
+              palette: p,
               icon: Icons.warning_amber_rounded,
               label: 'Ошибки DTC',
               value: '$totalDtcs',
-              color: totalDtcs == 0 ? const Color(0xFF4ADE80) : const Color(0xFFF87171),
+              color: totalDtcs == 0 ? p.ok : p.danger,
             ),
             _MetricChip(
+              palette: p,
               icon: Icons.battery_charging_full,
               label: 'АКБ',
               value: '${snap.metrics.batteryVoltageV.toStringAsFixed(1)} V',
-              color: snap.metrics.batteryVoltageV < 12.0
-                  ? const Color(0xFFFBBF24)
-                  : const Color(0xFF4ADE80),
+              color: snap.metrics.batteryVoltageV < 12.0 ? p.warning : p.ok,
             ),
             _MetricChip(
+              palette: p,
               icon: Icons.speed,
               label: 'Сброс ошибок',
               value: '${snap.metrics.distanceSinceClearKm} км назад',
-              color: snap.metrics.distanceSinceClearKm < 150
-                  ? const Color(0xFFF87171)
-                  : Colors.white70,
+              color: snap.metrics.distanceSinceClearKm < 150 ? p.danger : p.textMuted,
             ),
             _MetricChip(
+              palette: p,
               icon: Icons.menu_book_outlined,
               label: 'База кодов VAG',
               value: '${VagDtcDictionary.totalEntries} кодов',
-              color: const Color(0xFF38BDF8),
+              color: p.accent,
             ),
           ],
         ),
         const SizedBox(height: 16),
 
-        // --- Интерактивная 2D-схема автомобиля ---
         CarTopologyWidget(
           modules: snap.modules,
           selectedAddress: _selectedEcuAddress,
@@ -95,10 +96,9 @@ class _ScanTabState extends State<ScanTab> {
         ),
         const SizedBox(height: 16),
 
-        // --- Блок фишки: Детектор первопричины 2.0 ---
         Row(
           children: [
-            const Icon(Icons.auto_awesome, color: Color(0xFF38BDF8), size: 20),
+            Icon(Icons.auto_awesome, color: p.accent, size: 20),
             const SizedBox(width: 8),
             const Expanded(
               child: Text(
@@ -121,21 +121,21 @@ class _ScanTabState extends State<ScanTab> {
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Row(
-                children: const [
-                  Icon(Icons.check_circle, color: Color(0xFF4ADE80), size: 32),
-                  SizedBox(width: 14),
+                children: [
+                  Icon(Icons.check_circle, color: p.ok, size: 32),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        const Text(
                           'Ошибок по блокам не обнаружено',
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                         ),
-                        SizedBox(height: 4),
+                        const SizedBox(height: 4),
                         Text(
                           'Все 10 опрошенных ЭБУ VAG чистые. Перейдите в «Датчики» или «Подборщик».',
-                          style: TextStyle(color: Colors.white60, fontSize: 13),
+                          style: TextStyle(color: p.textMuted, fontSize: 13),
                         ),
                       ],
                     ),
@@ -145,11 +145,10 @@ class _ScanTabState extends State<ScanTab> {
             ),
           )
         else
-          ...widget.clusters.map((cluster) => _RootCauseCard(cluster: cluster)),
+          ...widget.clusters.map((cluster) => _RootCauseCard(cluster: cluster, palette: p)),
 
         const SizedBox(height: 20),
 
-        // --- Список опрошенных блоков VAG ---
         Row(
           children: [
             Expanded(
@@ -171,16 +170,16 @@ class _ScanTabState extends State<ScanTab> {
         ...filteredModules.map((m) {
           final hasFaults = m.dtcs.isNotEmpty;
           final badgeColor = m.hasCriticalFault
-              ? const Color(0xFFF87171)
+              ? p.danger
               : hasFaults
-                  ? const Color(0xFFFBBF24)
-                  : const Color(0xFF4ADE80);
+                  ? p.warning
+                  : p.ok;
           return Card(
             margin: const EdgeInsets.only(bottom: 10),
             child: ExpansionTile(
               initiallyExpanded: _selectedEcuAddress == m.address,
               leading: CircleAvatar(
-                backgroundColor: badgeColor.withValues(alpha: 0.18),
+                backgroundColor: badgeColor.withValues(alpha: 0.16),
                 child: Text(
                   m.address,
                   style: TextStyle(fontWeight: FontWeight.bold, color: badgeColor),
@@ -193,7 +192,7 @@ class _ScanTabState extends State<ScanTab> {
               subtitle: Text(
                 'ПО: ${m.partNumber ?? "—"} (v${m.softwareVersion ?? "—"})'
                 '${m.mileageKm != null ? " • Пробег: ${m.mileageKm} км" : ""}',
-                style: const TextStyle(fontSize: 12, color: Colors.white60),
+                style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
               trailing: Chip(
                 label: Text(
@@ -205,13 +204,13 @@ class _ScanTabState extends State<ScanTab> {
               ),
               children: [
                 if (m.dtcs.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 0, 16, 14),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
                         'Неисправностей не найдено.',
-                        style: TextStyle(color: Colors.white60, fontSize: 13),
+                        style: TextStyle(color: p.textMuted, fontSize: 13),
                       ),
                     ),
                   )
@@ -229,7 +228,7 @@ class _ScanTabState extends State<ScanTab> {
                           Text(
                             'Статус: ${d.statusLabel} • UDS: 0x${d.rawUdsHex}'
                             '${d.estimatedRepairRub != null ? " • Ремонт: ${d.estimatedRepairRub}" : ""}',
-                            style: const TextStyle(fontSize: 12, color: Colors.white60),
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
                           if (d.freezeFrame != null)
                             Text(
@@ -237,7 +236,7 @@ class _ScanTabState extends State<ScanTab> {
                               '${d.freezeFrame!.voltageV.toStringAsFixed(1)}V • '
                               '${d.freezeFrame!.engineRpm} об/мин • '
                               '${d.freezeFrame!.coolantTempC}°C',
-                              style: const TextStyle(fontSize: 12, color: Color(0xFF38BDF8)),
+                              style: TextStyle(fontSize: 12, color: p.accent),
                             ),
                         ],
                       ),
@@ -253,16 +252,17 @@ class _ScanTabState extends State<ScanTab> {
 }
 
 class _RootCauseCard extends StatelessWidget {
-  const _RootCauseCard({required this.cluster});
+  const _RootCauseCard({required this.cluster, required this.palette});
 
   final RootCauseCluster cluster;
+  final AppPalette palette;
 
   @override
   Widget build(BuildContext context) {
     final accent = switch (cluster.severity) {
-      DtcSeverity.critical => const Color(0xFFF87171),
-      DtcSeverity.warning => const Color(0xFFFBBF24),
-      DtcSeverity.info => const Color(0xFF38BDF8),
+      DtcSeverity.critical => palette.danger,
+      DtcSeverity.warning => palette.warning,
+      DtcSeverity.info => palette.accent,
     };
 
     return Card(
@@ -306,7 +306,7 @@ class _RootCauseCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               cluster.summary,
-              style: const TextStyle(fontSize: 13.5, height: 1.4, color: Colors.white),
+              style: TextStyle(fontSize: 13.5, height: 1.4, color: palette.textPrimary),
             ),
             if (cluster.consequenceDtcs.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -327,9 +327,13 @@ class _RootCauseCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'План действий (от простого к сложному):',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white70),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: palette.textMuted,
+              ),
             ),
             const SizedBox(height: 6),
             ...cluster.actionChecklist.map(
@@ -337,7 +341,7 @@ class _RootCauseCard extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
                   step,
-                  style: const TextStyle(fontSize: 13, color: Colors.white70, height: 1.35),
+                  style: TextStyle(fontSize: 13, color: palette.textMuted, height: 1.35),
                 ),
               ),
             ),
@@ -346,18 +350,18 @@ class _RootCauseCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF4ADE80).withValues(alpha: 0.08),
+                color: palette.ok.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFF4ADE80).withValues(alpha: 0.25)),
+                border: Border.all(color: palette.ok.withValues(alpha: 0.3)),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.savings_outlined, size: 18, color: Color(0xFF4ADE80)),
+                  Icon(Icons.savings_outlined, size: 18, color: palette.ok),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       cluster.moneySavedHint,
-                      style: const TextStyle(fontSize: 12.5, color: Color(0xFFBBF7D0)),
+                      style: TextStyle(fontSize: 12.5, color: palette.moneySavedText),
                     ),
                   ),
                 ],
@@ -372,12 +376,14 @@ class _RootCauseCard extends StatelessWidget {
 
 class _MetricChip extends StatelessWidget {
   const _MetricChip({
+    required this.palette,
     required this.icon,
     required this.label,
     required this.value,
     required this.color,
   });
 
+  final AppPalette palette;
   final IconData icon;
   final String label;
   final String value;
@@ -388,9 +394,9 @@ class _MetricChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF161D29),
+        color: palette.card,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF263244)),
+        border: Border.all(color: palette.cardBorder),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -400,7 +406,7 @@ class _MetricChip extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+              Text(label, style: TextStyle(fontSize: 11, color: palette.textFaint)),
               Text(
                 value,
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/vehicle_snapshot.dart';
+import '../app_theme.dart';
 
 class HealthDiaryTab extends StatelessWidget {
   const HealthDiaryTab({
@@ -14,6 +15,7 @@ class HealthDiaryTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
     final snap = snapshot;
     if (snap == null) {
       return const Center(child: CircularProgressIndicator());
@@ -22,7 +24,7 @@ class HealthDiaryTab extends StatelessWidget {
     final chainPoints = history
         .map((s) => _ChartPoint(
               label: _shortDate(s.timestamp),
-              value: s.metrics.chainPhaseAngleDeg.abs(), // показываем абсолютный износ в градусах
+              value: s.metrics.chainPhaseAngleDeg.abs(),
             ))
         .toList();
 
@@ -50,11 +52,10 @@ class HealthDiaryTab extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           'VIN: ${snap.vin} • Сохранено снимков в истории: ${history.length}',
-          style: const TextStyle(color: Colors.white60, fontSize: 13),
+          style: TextStyle(color: p.textMuted, fontSize: 13),
         ),
         const SizedBox(height: 16),
 
-        // --- График 1: Растяжение цепи ГРМ ---
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -63,7 +64,7 @@ class HealthDiaryTab extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.linear_scale, color: Color(0xFFFBBF24)),
+                    Icon(Icons.linear_scale, color: p.warning),
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
@@ -76,9 +77,7 @@ class HealthDiaryTab extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: chainAngle <= -4.5
-                            ? const Color(0xFFF87171)
-                            : const Color(0xFF4ADE80),
+                        color: chainAngle <= -4.5 ? p.danger : p.ok,
                       ),
                     ),
                   ],
@@ -89,28 +88,25 @@ class HealthDiaryTab extends StatelessWidget {
                   width: double.infinity,
                   child: CustomPaint(
                     painter: _TrendChartPainter(
+                      palette: p,
                       points: chainPoints,
                       minY: 0,
                       maxY: 6.0,
                       thresholdY: 4.5,
-                      lineColor: const Color(0xFFFBBF24),
-                      thresholdColor: const Color(0xFFF87171),
+                      lineColor: p.warning,
+                      thresholdColor: p.danger,
                       unitSuffix: '°',
                     ),
                   ),
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  chainForecast,
-                  style: const TextStyle(fontSize: 13, color: Colors.white70),
-                ),
+                Text(chainForecast, style: TextStyle(fontSize: 13, color: p.textMuted)),
               ],
             ),
           ),
         ),
         const SizedBox(height: 14),
 
-        // --- График 2: Остаток сцепления DSG ---
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -119,7 +115,7 @@ class HealthDiaryTab extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.settings_suggest, color: Color(0xFF38BDF8)),
+                    Icon(Icons.settings_suggest, color: p.accent),
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
@@ -129,10 +125,10 @@ class HealthDiaryTab extends StatelessWidget {
                     ),
                     Text(
                       '${snap.metrics.dsgClutch1RemainingPct}%',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF38BDF8),
+                        color: p.accent,
                       ),
                     ),
                   ],
@@ -143,12 +139,13 @@ class HealthDiaryTab extends StatelessWidget {
                   width: double.infinity,
                   child: CustomPaint(
                     painter: _TrendChartPainter(
+                      palette: p,
                       points: clutchPoints,
                       minY: 0,
                       maxY: 100,
                       thresholdY: 40,
-                      lineColor: const Color(0xFF38BDF8),
-                      thresholdColor: const Color(0xFFF87171),
+                      lineColor: p.accent,
+                      thresholdColor: p.danger,
                       unitSuffix: '%',
                     ),
                   ),
@@ -158,7 +155,7 @@ class HealthDiaryTab extends StatelessWidget {
                   'Сцепление K2: ${snap.metrics.dsgClutch2RemainingPct}% • '
                   'Перегревов DSG: ${snap.metrics.dsgOverheatCount} • '
                   'Макс. коррекция форсунок: ${snap.metrics.injectorCorrectionMaxMg.toStringAsFixed(2)} мг/цикл',
-                  style: const TextStyle(fontSize: 13, color: Colors.white70),
+                  style: TextStyle(fontSize: 13, color: p.textMuted),
                 ),
               ],
             ),
@@ -166,7 +163,6 @@ class HealthDiaryTab extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
-        // --- Карточка сажевого фильтра DPF (только для дизельных TDI) ---
         if (snap.metrics.dpfSootMassG != null) ...[
           Card(
             child: Padding(
@@ -176,7 +172,7 @@ class HealthDiaryTab extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.filter_alt_outlined, color: Color(0xFFF87171)),
+                      Icon(Icons.filter_alt_outlined, color: p.danger),
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
@@ -189,9 +185,7 @@ class HealthDiaryTab extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: snap.metrics.dpfSootMassG! >= 40
-                              ? const Color(0xFFF87171)
-                              : const Color(0xFF4ADE80),
+                          color: snap.metrics.dpfSootMassG! >= 40 ? p.danger : p.ok,
                         ),
                       ),
                     ],
@@ -202,10 +196,8 @@ class HealthDiaryTab extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: (snap.metrics.dpfSootMassG! / 55.0).clamp(0.0, 1.0),
                       minHeight: 10,
-                      backgroundColor: Colors.white12,
-                      color: snap.metrics.dpfSootMassG! >= 40
-                          ? const Color(0xFFF87171)
-                          : const Color(0xFFFBBF24),
+                      backgroundColor: p.gridLine,
+                      color: snap.metrics.dpfSootMassG! >= 40 ? p.danger : p.warning,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -213,7 +205,7 @@ class HealthDiaryTab extends StatelessWidget {
                     snap.metrics.dpfSootMassG! >= 40
                         ? 'Критическое накопление сажи! Рекомендуется мойка фильтра на стенде и проверка датчика G450.'
                         : 'Сажевый фильтр в рабочем состоянии, регенерации проходят штатно.',
-                    style: const TextStyle(fontSize: 13, color: Colors.white70),
+                    style: TextStyle(fontSize: 13, color: p.textMuted),
                   ),
                 ],
               ),
@@ -222,7 +214,6 @@ class HealthDiaryTab extends StatelessWidget {
           const SizedBox(height: 14),
         ],
 
-        // --- Журнал снимков ---
         const Text(
           'История снимков автомобиля',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -232,7 +223,7 @@ class HealthDiaryTab extends StatelessWidget {
           (item) => Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              leading: const Icon(Icons.timeline, color: Color(0xFF38BDF8)),
+              leading: Icon(Icons.timeline, color: p.accent),
               title: Text(
                 item.note ?? 'Диагностический снимок',
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
@@ -240,11 +231,11 @@ class HealthDiaryTab extends StatelessWidget {
               subtitle: Text(
                 '${_shortDate(item.timestamp)} • Цепь: ${item.metrics.chainPhaseAngleDeg.toStringAsFixed(1)}° • '
                 'DSG K1: ${item.metrics.dsgClutch1RemainingPct}% • АКБ: ${item.metrics.batteryVoltageV.toStringAsFixed(1)}V',
-                style: const TextStyle(fontSize: 12, color: Colors.white60),
+                style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
               trailing: Text(
                 '${item.allDtcs.length} ош.',
-                style: const TextStyle(fontSize: 12, color: Colors.white70),
+                style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
             ),
           ),
@@ -269,6 +260,7 @@ class _ChartPoint {
 
 class _TrendChartPainter extends CustomPainter {
   _TrendChartPainter({
+    required this.palette,
     required this.points,
     required this.minY,
     required this.maxY,
@@ -278,6 +270,7 @@ class _TrendChartPainter extends CustomPainter {
     required this.unitSuffix,
   });
 
+  final AppPalette palette;
   final List<_ChartPoint> points;
   final double minY;
   final double maxY;
@@ -302,23 +295,20 @@ class _TrendChartPainter extends CustomPainter {
       return topPad + chartH * (1 - norm);
     }
 
-    // Сетка
     final gridPaint = Paint()
-      ..color = Colors.white12
+      ..color = palette.gridLine
       ..strokeWidth = 1;
     for (var i = 0; i <= 3; i++) {
       final y = topPad + chartH * (i / 3);
       canvas.drawLine(Offset(leftPad, y), Offset(size.width - rightPad, y), gridPaint);
     }
 
-    // Пороговая линия
     final thY = yFor(thresholdY);
     final thPaint = Paint()
       ..color = thresholdColor.withValues(alpha: 0.7)
       ..strokeWidth = 1.5;
     canvas.drawLine(Offset(leftPad, thY), Offset(size.width - rightPad, thY), thPaint);
 
-    // Кривая значений
     final path = Path();
     final offsets = <Offset>[];
     for (var i = 0; i < points.length; i++) {
@@ -348,19 +338,18 @@ class _TrendChartPainter extends CustomPainter {
         canvas,
         '${points[i].value.toStringAsFixed(points[i].value < 10 ? 1 : 0)}$unitSuffix',
         Offset(offsets[i].dx - 14, offsets[i].dy - 18),
-        Colors.white,
+        palette.textPrimary,
         10,
       );
       _drawText(
         canvas,
         points[i].label,
         Offset(offsets[i].dx - 20, size.height - 16),
-        Colors.white54,
+        palette.textFaint,
         10,
       );
     }
 
-    // Подпись порога слева
     _drawText(
       canvas,
       '${thresholdY.toStringAsFixed(thresholdY < 10 ? 1 : 0)}$unitSuffix',

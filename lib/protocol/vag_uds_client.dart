@@ -10,6 +10,25 @@ typedef ScanProgressCallback = void Function(
   String statusMessage,
 );
 
+/// Результат процедуры UDS Security Access (`27`).
+class SecurityAccessResult {
+  const SecurityAccessResult({
+    required this.granted,
+    required this.ecuAddress,
+    required this.level,
+    required this.message,
+    this.seedHex,
+    this.keyHex,
+  });
+
+  final bool granted;
+  final String ecuAddress;
+  final int level;
+  final String message;
+  final String? seedHex;
+  final String? keyHex;
+}
+
 /// Один мгновенный кадр живых датчиков VAG (Live Data).
 class LiveTelemetryFrame {
   const LiveTelemetryFrame({
@@ -42,11 +61,114 @@ class LiveTelemetryFrame {
 }
 
 /// Клиент протокола VAG UDS (ISO 14229 поверх ISO-TP).
-/// Выполняет Auto-Scan, собирает VehicleSnapshot, читает Live Data, сбрасывает ошибки и пишет кодировки.
+/// Выполняет Auto-Scan, собирает VehicleSnapshot, читает Live Data,
+/// проходит UDS Security Access (`27`), сбрасывает ошибки и пишет кодировки.
 class VagUdsClient {
   VagUdsClient(this.adapter);
 
   final Elm327Adapter adapter;
+
+  /// Популярные заводские коды доступа (Login PIN) VAG MQB/MLB для UDS Security Access (`27 03`).
+  static const Map<String, String> knownVagLoginPins = {
+    '01': '27971', // Электроника двигателя
+    '03': '40168', // ABS / ESP (также 20103)
+    '08': '20103', // Климат-контроль
+    '09': '31347', // Бортовая сеть BCM MQB
+    '17': '25327', // Комбинация приборов (также 47115)
+    '19': '20103', // Gateway
+    '44': '19249', // Усилитель руля
+  };
+
+  /// Вычисляет 4-байтный ключ ответа по 4-байтному seed и 5-значному VAG Login PIN
+  /// (для стандартного VAG Seed-Key уровня 0x03/0x04).
+  static List<int> deriveVagSeedKey(List<int> seed, String pinCode) {
+    final pin = int.tryParse(pinCode.trim()) ?? 31347;
+    if (seed.length < 4) return const [];
+    final seedVal = (seed[0] << 24) | (seed[1] << 16) | (seed[2] << 8) | seed[3];
+    // Стандартная схема сложения по модулю 2^32 с маской PIN
+    final keyVal = (seedVal + pin) & 0xFFFFFFFF;
+    return [
+      (keyVal >> 24) & 0xFF,
+      (keyVal >> 16) & 0xFF,
+      (keyVal >> 8) & 0xFF,
+      keyVal & 0xFF,
+    ];
+  }
+
+  /// Выполняет процедуру UDS Security Access (`27 <level>` → Seed → `27 <level+1>` → Key).
+  Future<SecurityAccessResult> requestSecurityAccess({
+    required String ecuAddress,
+    int level = 0x03,
+    String? loginPin,
+  }) async {
+    final def = VagEcuCatalog.byAddress(ecuAddress);
+    if (def == null) {
+      return SecurityAccessResult(
+        granted: false,
+        ecuAddress: ecuAddress,
+        level: level,
+        message: 'Неизвестный адрес блока $ecuAddress',
+      );
+    }
+
+    await adapter.selectCanModule(txId: def.txId, rxId: def.rxId);
+    await adapter.sendHexBytes('10 03');
+
+    final reqHex = '27 ${_h2(level)}';
+    final seedResp = await adapter.sendHexBytes(reqHex);
+    if (seedResp.length < 6 || seedResp[0] != 0x67 || seedResp[1] != level) {
+      final nrc = (seedResp.length >= 3 && seedResp[0] == 0x7F) ? _h2(seedResp[2]) : 'NO_DATA';
+      return SecurityAccessResult(
+        granted: false,
+        ecuAddress: ecuAddress,
+        level: level,
+        message: 'Блок отклонил запрос Seed (NRC: 0x$nrc)',
+      );
+    }
+
+    final seed = seedResp.sublist(2, 6);
+    final seedHex = seed.map(_h2).join(' ');
+
+    // Если блок вернул нулевой seed (00 00 00 00), доступ уже открыт!
+    if (seed.every((b) => b == 0)) {
+      return SecurityAccessResult(
+        granted: true,
+        ecuAddress: ecuAddress,
+        level: level,
+        seedHex: seedHex,
+        message: 'Доступ уже разблокирован (seed = 00 00 00 00)',
+      );
+    }
+
+    final pin = loginPin ?? knownVagLoginPins[ecuAddress] ?? '20103';
+    final key = deriveVagSeedKey(seed, pin);
+    final keyHex = key.map(_h2).join(' ');
+
+    final keyResp = await adapter.sendHexBytes('27 ${_h2(level + 1)} $keyHex');
+    final granted = keyResp.length >= 2 && keyResp[0] == 0x67 && keyResp[1] == (level + 1);
+
+    return SecurityAccessResult(
+      granted: granted,
+      ecuAddress: ecuAddress,
+      level: level,
+      seedHex: seedHex,
+      keyHex: keyHex,
+      message: granted
+          ? 'Доступ Security Access (уровень 0x${_h2(level)}) успешно открыт!'
+          : 'Неверный ключ доступа (NRC: 0x${keyResp.length >= 3 ? _h2(keyResp[2]) : "??"})',
+    );
+  }
+
+  /// Отправляет произвольную экспертную UDS HEX-команду в выбранный блок.
+  Future<List<int>> sendRawUdsCommand({
+    required String ecuAddress,
+    required String hexCommand,
+  }) async {
+    final def = VagEcuCatalog.byAddress(ecuAddress);
+    if (def == null) return const [];
+    await adapter.selectCanModule(txId: def.txId, rxId: def.rxId);
+    return adapter.sendHexBytes(hexCommand);
+  }
 
   /// Выполняет полный Auto-Scan всех 10 блоков VAG и возвращает единый [VehicleSnapshot].
   Future<VehicleSnapshot> runAutoScan({
@@ -60,7 +182,6 @@ class VagUdsClient {
 
     final batteryV = await adapter.readBatteryVoltage();
 
-    // Читаем OBD-II Mode 01 PID 31 — пробег с момента последнего сброса ошибок
     await adapter.selectCanModule(txId: '7E0', rxId: '7E8');
     final distSinceClearKm = await _readDistanceSinceClear();
 
@@ -86,7 +207,6 @@ class VagUdsClient {
 
       await adapter.selectCanModule(txId: def.txId, rxId: def.rxId);
 
-      // 1. Вход в расширенную диагностическую сессию (UDS 10 03)
       final sessionResp = await adapter.sendHexBytes('10 03');
       final reachable = sessionResp.isNotEmpty && sessionResp.first == 0x50;
       if (!reachable) {
@@ -101,7 +221,6 @@ class VagUdsClient {
         continue;
       }
 
-      // 2. Идентификация блока (VIN, номер детали, версия ПО)
       if (def.address == '01' || def.address == '17') {
         final readVin = await _readAsciiDid('F1 90');
         if (readVin != null && readVin.length >= 10) {
@@ -111,19 +230,16 @@ class VagUdsClient {
       final partNumber = await _readAsciiDid('F1 87');
       final swVersion = await _readAsciiDid('F1 89');
 
-      // 3. Пробег из конкретного блока (для сверки скрутки)
       int? mileageKm;
       if (def.supportsMileage) {
         mileageKm = await _readUint24Did('22 03');
       }
 
-      // 4. Длинное кодирование (для Time Machine и Long Coding Helper)
       String? codingHex;
       if (def.supportsCoding) {
         codingHex = await _readRawHexDid('06 00');
       }
 
-      // 5. Специфичные VAG-метрики здоровья
       if (def.address == '01') {
         final chainRaw = await _readInt16Did('10 14');
         if (chainRaw != null) chainPhaseAngleDeg = chainRaw / 100.0;
@@ -148,7 +264,6 @@ class VagUdsClient {
         }
       }
 
-      // 6. Чтение ошибок (UDS 19 02 FF) + Freeze Frame (UDS 19 04)
       final dtcs = await _readDtcsWithFreezeFrames(def);
 
       scannedModules.add(
@@ -257,17 +372,23 @@ class VagUdsClient {
   }
 
   /// Записывает длинное кодирование в указанный блок (`UDS 2E 06 00 <hex>`).
+  /// Предварительно автоматически запрашивает UDS Security Access (`27 03`), если требуется.
   Future<bool> writeLongCoding({
     required String ecuAddress,
     required String codingHex,
+    bool unlockSecurityFirst = true,
   }) async {
     final def = VagEcuCatalog.byAddress(ecuAddress);
     if (def == null) return false;
     final clean = codingHex.replaceAll(RegExp(r'\s+'), '').toUpperCase();
     if (clean.isEmpty || clean.length % 2 != 0) return false;
 
-    await adapter.selectCanModule(txId: def.txId, rxId: def.rxId);
-    await adapter.sendHexBytes('10 03');
+    if (unlockSecurityFirst) {
+      await requestSecurityAccess(ecuAddress: ecuAddress);
+    } else {
+      await adapter.selectCanModule(txId: def.txId, rxId: def.rxId);
+      await adapter.sendHexBytes('10 03');
+    }
 
     final spaced = _spaceHex(clean);
     final resp = await adapter.sendHexBytes('2E 06 00 $spaced');

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'ui/app_theme.dart';
 import 'ui/home_shell.dart';
 
 /// Секретный ключ для закрытого доступа «только по ссылке» (?key=...).
@@ -9,48 +10,51 @@ void main() {
   runApp(const ZhoraDiagnostApp());
 }
 
-class ZhoraDiagnostApp extends StatelessWidget {
-  const ZhoraDiagnostApp({super.key});
+class ZhoraDiagnostApp extends StatefulWidget {
+  const ZhoraDiagnostApp({super.key, this.initialThemeMode});
+
+  final ThemeMode? initialThemeMode;
+
+  @override
+  State<ZhoraDiagnostApp> createState() => _ZhoraDiagnostAppState();
+}
+
+class _ZhoraDiagnostAppState extends State<ZhoraDiagnostApp> {
+  late ThemeMode _themeMode;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeMode = widget.initialThemeMode ?? ThemeMode.dark;
+    if (widget.initialThemeMode == null) {
+      AppThemeConfig.loadSavedMode().then((saved) {
+        if (mounted && saved != _themeMode) {
+          setState(() => _themeMode = saved);
+        }
+      });
+    }
+  }
+
+  void _toggleTheme() {
+    final next = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    setState(() => _themeMode = next);
+    AppThemeConfig.saveMode(next);
+  }
 
   @override
   Widget build(BuildContext context) {
-    const bgColor = Color(0xFF0E131B);
-    const surfaceColor = Color(0xFF161D29);
-    const accentCyan = Color(0xFF38BDF8);
-
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: accentCyan,
-      brightness: Brightness.dark,
-      surface: surfaceColor,
-    );
-
     return MaterialApp(
       title: 'Жора Диагност — VAG',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorScheme: colorScheme,
-        scaffoldBackgroundColor: bgColor,
-        cardTheme: CardThemeData(
-          color: surfaceColor,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Color(0xFF263244)),
-          ),
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF121822),
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-        ),
-        navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: const Color(0xFF121822),
-          indicatorColor: accentCyan.withValues(alpha: 0.18),
+      theme: AppThemeConfig.buildLightTheme(),
+      darkTheme: AppThemeConfig.buildDarkTheme(),
+      themeMode: _themeMode,
+      home: _LinkAccessGate(
+        child: HomeShell(
+          themeMode: _themeMode,
+          onToggleTheme: _toggleTheme,
         ),
       ),
-      home: const _LinkAccessGate(child: HomeShell()),
     );
   }
 }
@@ -87,7 +91,6 @@ class _LinkAccessGateState extends State<_LinkAccessGate> {
     if (uri.queryParameters['key'] == kPreviewAccessKey) {
       return true;
     }
-    // Поддержка варианта, если ключ оказался после # (например, #/?key=...)
     if (uri.fragment.contains('key=$kPreviewAccessKey')) {
       return true;
     }
@@ -103,6 +106,7 @@ class _LinkAccessGateState extends State<_LinkAccessGate> {
   @override
   Widget build(BuildContext context) {
     if (_granted) return widget.child;
+    final p = AppPalette.of(context);
 
     return Scaffold(
       body: Center(
@@ -115,7 +119,15 @@ class _LinkAccessGateState extends State<_LinkAccessGate> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.lock_outline, size: 42, color: Color(0xFF38BDF8)),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: Image.asset(
+                      'assets/images/app_icon.png',
+                      width: 68,
+                      height: 68,
+                      errorBuilder: (_, _, _) => Icon(Icons.lock_outline, size: 42, color: p.accent),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   const Text(
                     'Закрытый предпросмотр — Жора Диагност',
@@ -123,11 +135,11 @@ class _LinkAccessGateState extends State<_LinkAccessGate> {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'Доступ открыт только по персональной ссылке. '
                     'Если ссылка обрезалась, введите ключ доступа:',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: Colors.white60),
+                    style: TextStyle(fontSize: 13, color: p.textMuted),
                   ),
                   const SizedBox(height: 16),
                   TextField(

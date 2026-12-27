@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/ecu_module.dart';
 import '../../models/vehicle_snapshot.dart';
+import '../app_theme.dart';
 
 /// Интерактивная 2D-схема автомобиля (вид сверху) с подсветкой 10 блоков VAG по статусу ошибок.
 class CarTopologyWidget extends StatelessWidget {
@@ -18,6 +19,7 @@ class CarTopologyWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
     final byAddr = {for (final m in modules) m.address: m};
 
     return Card(
@@ -28,7 +30,7 @@ class CarTopologyWidget extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.directions_car_filled, color: Color(0xFF38BDF8), size: 20),
+                Icon(Icons.directions_car_filled, color: p.accent, size: 20),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
@@ -47,10 +49,10 @@ class CarTopologyWidget extends StatelessWidget {
             Wrap(
               spacing: 14,
               runSpacing: 6,
-              children: const [
-                _LegendDot(color: Color(0xFF4ADE80), label: 'Норма'),
-                _LegendDot(color: Color(0xFFFBBF24), label: 'Внимание / следствие'),
-                _LegendDot(color: Color(0xFFF87171), label: 'Критическая ошибка'),
+              children: [
+                _LegendDot(color: p.ok, textColor: p.textMuted, label: 'Норма'),
+                _LegendDot(color: p.warning, textColor: p.textMuted, label: 'Внимание / следствие'),
+                _LegendDot(color: p.danger, textColor: p.textMuted, label: 'Критическая ошибка'),
               ],
             ),
             const SizedBox(height: 12),
@@ -68,13 +70,14 @@ class CarTopologyWidget extends StatelessWidget {
                         Positioned.fill(
                           child: CustomPaint(
                             painter: _CarSilhouettePainter(
-                              modules: modules,
+                              palette: p,
                               definitions: VagEcuCatalog.standardModules,
                             ),
                           ),
                         ),
                         for (final def in VagEcuCatalog.standardModules)
                           _buildNode(
+                            p: p,
                             def: def,
                             result: byAddr[def.address],
                             x: def.mapX * w,
@@ -93,6 +96,7 @@ class CarTopologyWidget extends StatelessWidget {
   }
 
   Widget _buildNode({
+    required AppPalette p,
     required VagEcuDefinition def,
     required ModuleScanResult? result,
     required double x,
@@ -101,13 +105,13 @@ class CarTopologyWidget extends StatelessWidget {
     final isSelected = selectedAddress == def.address;
     final Color statusColor;
     if (result == null || !result.reachable) {
-      statusColor = Colors.white38;
+      statusColor = p.textFaint;
     } else if (result.hasCriticalFault) {
-      statusColor = const Color(0xFFF87171);
+      statusColor = p.danger;
     } else if (result.hasFaults) {
-      statusColor = const Color(0xFFFBBF24);
+      statusColor = p.warning;
     } else {
-      statusColor = const Color(0xFF4ADE80);
+      statusColor = p.ok;
     }
 
     final faultCount = result?.dtcs.length ?? 0;
@@ -126,16 +130,16 @@ class CarTopologyWidget extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
             decoration: BoxDecoration(
               color: isSelected
-                  ? statusColor.withValues(alpha: 0.30)
-                  : const Color(0xFF0E141F).withValues(alpha: 0.92),
+                  ? statusColor.withValues(alpha: p.isDark ? 0.30 : 0.22)
+                  : p.nodeBg,
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: statusColor,
-                width: isSelected ? 2.2 : 1.3,
+                width: isSelected ? 2.2 : 1.4,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: statusColor.withValues(alpha: isSelected ? 0.45 : 0.22),
+                  color: statusColor.withValues(alpha: isSelected ? 0.42 : 0.18),
                   blurRadius: isSelected ? 10 : 5,
                 ),
               ],
@@ -147,20 +151,17 @@ class CarTopologyWidget extends StatelessWidget {
                 Container(
                   width: 8,
                   height: 8,
-                  decoration: BoxDecoration(
-                    color: statusColor,
-                    shape: BoxShape.circle,
-                  ),
+                  decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
                 ),
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(
                     '${def.address} ${def.shortName}',
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white,
+                      color: p.textPrimary,
                     ),
                   ),
                 ),
@@ -174,9 +175,14 @@ class CarTopologyWidget extends StatelessWidget {
 }
 
 class _LegendDot extends StatelessWidget {
-  const _LegendDot({required this.color, required this.label});
+  const _LegendDot({
+    required this.color,
+    required this.textColor,
+    required this.label,
+  });
 
   final Color color;
+  final Color textColor;
   final String label;
 
   @override
@@ -190,7 +196,7 @@ class _LegendDot extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 5),
-        Text(label, style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
+        Text(label, style: TextStyle(fontSize: 11.5, color: textColor)),
       ],
     );
   }
@@ -198,11 +204,11 @@ class _LegendDot extends StatelessWidget {
 
 class _CarSilhouettePainter extends CustomPainter {
   _CarSilhouettePainter({
-    required this.modules,
+    required this.palette,
     required this.definitions,
   });
 
-  final List<ModuleScanResult> modules;
+  final AppPalette palette;
   final List<VagEcuDefinition> definitions;
 
   @override
@@ -210,7 +216,6 @@ class _CarSilhouettePainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // --- Кузов автомобиля (вид сверху) ---
     final bodyRect = RRect.fromRectAndCorners(
       Rect.fromLTRB(w * 0.22, h * 0.06, w * 0.78, h * 0.94),
       topLeft: const Radius.circular(56),
@@ -220,21 +225,20 @@ class _CarSilhouettePainter extends CustomPainter {
     );
 
     final bodyFill = Paint()
-      ..shader = const LinearGradient(
+      ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0xFF1A2639), Color(0xFF121A28)],
+        colors: [palette.carBodyTop, palette.carBodyBottom],
       ).createShader(bodyRect.outerRect);
     canvas.drawRRect(bodyRect, bodyFill);
 
     final bodyStroke = Paint()
-      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.45)
+      ..color = palette.accent.withValues(alpha: 0.5)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
     canvas.drawRRect(bodyRect, bodyStroke);
 
-    // Колёса (4 шт.)
-    final wheelPaint = Paint()..color = const Color(0xFF283548);
+    final wheelPaint = Paint()..color = palette.carWheel;
     for (final rect in [
       Rect.fromLTWH(w * 0.16, h * 0.17, w * 0.07, h * 0.15),
       Rect.fromLTWH(w * 0.77, h * 0.17, w * 0.07, h * 0.15),
@@ -244,8 +248,7 @@ class _CarSilhouettePainter extends CustomPainter {
       canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(6)), wheelPaint);
     }
 
-    // Лобовое и заднее стекло
-    final glassPaint = Paint()..color = const Color(0xFF0B121D).withValues(alpha: 0.72);
+    final glassPaint = Paint()..color = palette.carGlass;
     final windshield = Path()
       ..moveTo(w * 0.29, h * 0.36)
       ..quadraticBezierTo(w * 0.50, h * 0.31, w * 0.71, h * 0.36)
@@ -262,11 +265,10 @@ class _CarSilhouettePainter extends CustomPainter {
       ..close();
     canvas.drawPath(rearGlass, glassPaint);
 
-    // --- Линии шины CAN (соединяют Gateway 19 со всеми блоками) ---
     final gw = definitions.firstWhere((d) => d.address == '19');
     final gwOffset = Offset(gw.mapX * w, gw.mapY * h);
     final canPaint = Paint()
-      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.28)
+      ..color = palette.accent.withValues(alpha: 0.32)
       ..strokeWidth = 1.4;
 
     for (final def in definitions) {

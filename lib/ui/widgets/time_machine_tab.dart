@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/vehicle_snapshot.dart';
+import '../../protocol/vag_uds_client.dart';
 import '../../services/coding_time_machine.dart';
+import '../app_theme.dart';
 
 class TimeMachineTab extends StatefulWidget {
   const TimeMachineTab({
@@ -11,6 +13,7 @@ class TimeMachineTab extends StatefulWidget {
     required this.timeMachine,
     required this.isBusy,
     required this.onApplyCoding,
+    required this.onTestSecurityAccess,
   });
 
   final VehicleSnapshot? snapshot;
@@ -22,6 +25,8 @@ class TimeMachineTab extends StatefulWidget {
     required String newCodingHex,
     required String note,
   }) onApplyCoding;
+  final Future<SecurityAccessResult> Function(String ecuAddress, String? pin)
+      onTestSecurityAccess;
 
   @override
   State<TimeMachineTab> createState() => _TimeMachineTabState();
@@ -38,9 +43,53 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
   String _selectedEcu = '17';
   int _selectedByte = 1;
   bool _showByteHelper = false;
+  SecurityAccessResult? _lastSecurityResult;
+
+  Future<void> _openSecurityDialog() async {
+    final defaultPin = VagUdsClient.knownVagLoginPins[_selectedEcu] ?? '20103';
+    final pinCtrl = TextEditingController(text: defaultPin);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('UDS Security Access (27) — Блок $_selectedEcu'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Введите 5-значный код доступа (Login PIN) для разблокировки кодирования/адаптаций VAG:',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: pinCtrl,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: 'VAG Login PIN (по умолч. $defaultPin)',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Разблокировать (27 03)')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final res = await widget.onTestSecurityAccess(_selectedEcu, pinCtrl.text.trim());
+      if (!mounted) return;
+      setState(() => _lastSecurityResult = res);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res.message)),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
     final snap = widget.snapshot;
     if (snap == null) {
       return const Center(child: CircularProgressIndicator());
@@ -61,7 +110,6 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // --- Выбор блока VAG для кодирования ---
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -74,6 +122,7 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                 setState(() {
                   _selectedEcu = pair.$1;
                   _selectedByte = 0;
+                  _lastSecurityResult = null;
                 });
               },
             );
@@ -81,7 +130,6 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
         ),
         const SizedBox(height: 14),
 
-        // --- Статус бэкапа и строка Long Coding ---
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -90,7 +138,7 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.history_edu, color: Color(0xFF38BDF8), size: 26),
+                    Icon(Icons.history_edu, color: p.accent, size: 26),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -100,9 +148,9 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                             'Time Machine — Блок $_selectedEcu',
                             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                           ),
-                          const Text(
-                            'Заводской бэкап сохранён. Любую правку можно откатить в 1 клик.',
-                            style: TextStyle(fontSize: 12.5, color: Colors.white60),
+                          Text(
+                            'Заводской бэкап сохранён. Перед записью выполняется UDS Security Access (27).',
+                            style: TextStyle(fontSize: 12.5, color: p.textMuted),
                           ),
                         ],
                       ),
@@ -122,38 +170,69 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Expanded(
-                      child: Text(
-                        'Long Coding (DID 0x0600):',
-                        style: TextStyle(fontSize: 12, color: Colors.white54),
-                      ),
+                    Text(
+                      'Long Coding (DID 0x0600):',
+                      style: TextStyle(fontSize: 12, color: p.textFaint),
                     ),
-                    TextButton.icon(
-                      onPressed: () => setState(() => _showByteHelper = !_showByteHelper),
-                      icon: Icon(_showByteHelper ? Icons.visibility_off : Icons.developer_board, size: 16),
-                      label: Text(_showByteHelper ? 'Скрыть Byte/Bit Helper' : 'Long Coding Helper (Байт/Бит)'),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: widget.isBusy ? null : _openSecurityDialog,
+                          icon: Icon(
+                            _lastSecurityResult?.granted == true ? Icons.lock_open : Icons.vpn_key_outlined,
+                            size: 16,
+                            color: _lastSecurityResult?.granted == true ? p.ok : p.accent,
+                          ),
+                          label: Text(
+                            _lastSecurityResult?.granted == true ? 'Доступ 27 открыт' : 'Security Access (27)',
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => setState(() => _showByteHelper = !_showByteHelper),
+                          icon: Icon(_showByteHelper ? Icons.visibility_off : Icons.developer_board, size: 16),
+                          label: Text(_showByteHelper ? 'Скрыть Byte/Bit' : 'Long Coding Helper'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Colors.black26,
+                    color: p.codeBg,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     currentCoding.isEmpty ? 'Нет данных' : CodingTimeMachine.formatHex(currentCoding),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 13,
-                      color: Color(0xFF38BDF8),
+                      color: p.accent,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
+                if (_lastSecurityResult != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Security Access 27: ${_lastSecurityResult!.message}'
+                    '${_lastSecurityResult!.seedHex != null ? " (Seed: ${_lastSecurityResult!.seedHex} → Key: ${_lastSecurityResult!.keyHex ?? "—"})" : ""}',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11.5,
+                      color: _lastSecurityResult!.granted ? p.ok : p.danger,
+                    ),
+                  ),
+                ],
                 if (diffsFromBaseline.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Wrap(
@@ -162,14 +241,14 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                     children: diffsFromBaseline
                         .map(
                           (d) => Chip(
-                            backgroundColor: const Color(0xFFFBBF24).withValues(alpha: 0.16),
-                            side: BorderSide(color: const Color(0xFFFBBF24).withValues(alpha: 0.5)),
+                            backgroundColor: p.warning.withValues(alpha: 0.16),
+                            side: BorderSide(color: p.warning.withValues(alpha: 0.5)),
                             label: Text(
                               'Байт ${d.byteIndex}: ${d.oldByteHex} → ${d.newByteHex}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontFamily: 'monospace',
                                 fontSize: 12,
-                                color: Color(0xFFFBBF24),
+                                color: p.warning,
                               ),
                             ),
                           ),
@@ -182,13 +261,12 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
           ),
         ),
 
-        // --- Интерактивный Long Coding Helper (как в Васе Диагносте!) ---
         if (_showByteHelper && bytes.isNotEmpty) ...[
           const SizedBox(height: 14),
           Card(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: const Color(0xFF38BDF8).withValues(alpha: 0.5)),
+              side: BorderSide(color: p.accent.withValues(alpha: 0.5)),
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -213,17 +291,15 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                           width: 48,
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           decoration: BoxDecoration(
-                            color: active
-                                ? const Color(0xFF38BDF8).withValues(alpha: 0.25)
-                                : Colors.black26,
+                            color: active ? p.accent.withValues(alpha: 0.22) : p.codeBg,
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: active ? const Color(0xFF38BDF8) : Colors.white24,
+                              color: active ? p.accent : p.cardBorder,
                             ),
                           ),
                           child: Column(
                             children: [
-                              Text('B$idx', style: const TextStyle(fontSize: 9.5, color: Colors.white54)),
+                              Text('B$idx', style: TextStyle(fontSize: 9.5, color: p.textFaint)),
                               Text(
                                 hex,
                                 style: const TextStyle(
@@ -242,10 +318,10 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                   Text(
                     'Байт $safeByteIndex (0x${bytes[safeByteIndex].toRadixString(16).toUpperCase().padLeft(2, '0')} = '
                     '${bytes[safeByteIndex].toRadixString(2).padLeft(8, '0')})',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: 'monospace',
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF38BDF8),
+                      color: p.accent,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -271,12 +347,10 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                               );
                             },
                       title: Text(
-                        known != null
-                            ? 'Бит $bit — ${known.title}'
-                            : 'Бит $bit (заводской флаг)',
+                        known != null ? 'Бит $bit — ${known.title}' : 'Бит $bit (заводской флаг)',
                         style: TextStyle(
                           fontSize: 13,
-                          color: known != null ? Colors.white : Colors.white60,
+                          color: known != null ? p.textPrimary : p.textMuted,
                           fontWeight: known != null ? FontWeight.w600 : FontWeight.normal,
                         ),
                       ),
@@ -290,7 +364,6 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
 
         const SizedBox(height: 16),
 
-        // --- Безопасная активация скрытых функций VAG ---
         Text(
           'Скрытые функции блока $_selectedEcu (${features.length} шт.)',
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -327,14 +400,13 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
               ),
               subtitle: Text(
                 '${feature.description} (Байт ${feature.byteIndex}, Бит ${feature.bitIndex})',
-                style: const TextStyle(fontSize: 12.5, color: Colors.white60),
+                style: TextStyle(fontSize: 12.5, color: p.textMuted),
               ),
             ),
           );
         }),
         const SizedBox(height: 16),
 
-        // --- Лента версий Time Machine ---
         const Text(
           'История точек восстановления (Снимки)',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -349,7 +421,7 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
             child: ListTile(
               leading: Icon(
                 isCurrent ? Icons.check_circle : Icons.backup_outlined,
-                color: isCurrent ? const Color(0xFF4ADE80) : Colors.white54,
+                color: isCurrent ? p.ok : p.textFaint,
               ),
               title: Text(
                 s.note ?? 'Снимок кодировки',
@@ -358,7 +430,7 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
               subtitle: Text(
                 '${s.timestamp.toLocal().toString().substring(0, 16)} • '
                 '${diffs.isEmpty ? "Совпадает с текущей" : "Отличий в байтах: ${diffs.length}"}',
-                style: const TextStyle(fontSize: 12, color: Colors.white60),
+                style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
               trailing: isCurrent
                   ? const Chip(label: Text('Активна', style: TextStyle(fontSize: 11)))
