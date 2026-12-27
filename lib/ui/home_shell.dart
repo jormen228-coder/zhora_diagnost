@@ -591,25 +591,29 @@ class _HomeShellState extends State<HomeShell> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 820;
+        final compact = constraints.maxWidth < 500;
 
         return Scaffold(
           appBar: AppBar(
-            titleSpacing: 16,
+            titleSpacing: 14,
             title: Row(
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(9),
                   child: Image.asset(
                     'assets/images/app_icon.png',
-                    width: 30,
-                    height: 30,
+                    width: 28,
+                    height: 28,
                     errorBuilder: (_, _, _) => Icon(Icons.radar, color: p.accent, size: 22),
                   ),
                 ),
-                const SizedBox(width: 10),
-                const Text(
-                  'Жора Диагност',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.3),
+                const SizedBox(width: 9),
+                Flexible(
+                  child: Text(
+                    'Жора Диагност',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, letterSpacing: -0.3),
+                  ),
                 ),
               ],
             ),
@@ -620,42 +624,57 @@ class _HomeShellState extends State<HomeShell> {
                   onPressed: widget.onToggleTheme,
                   icon: Icon(
                     isDark ? Icons.wb_sunny_outlined : Icons.dark_mode_outlined,
-                    size: 21,
+                    size: 20,
                   ),
                 ),
               ),
-              Tooltip(
-                message: 'Гид подключения',
-                child: IconButton(
-                  onPressed: _openOnboardingGuide,
-                  icon: const Icon(Icons.help_outline, size: 21),
-                ),
-              ),
-              Tooltip(
-                message: 'Адаптер BLE / USB',
-                child: IconButton(
-                  onPressed: _openAdapterPicker,
-                  icon: Icon(
-                    Icons.bluetooth,
-                    size: 21,
-                    color: _isUsingHardware ? p.ok : p.accent,
+              if (!compact) ...[
+                Tooltip(
+                  message: 'Гид подключения',
+                  child: IconButton(
+                    onPressed: _openOnboardingGuide,
+                    icon: const Icon(Icons.help_outline, size: 20),
                   ),
                 ),
-              ),
-              Tooltip(
-                message: 'Консоль HEX',
-                child: IconButton(
-                  onPressed: _openUdsConsole,
-                  icon: const Icon(Icons.terminal, size: 20),
+                Tooltip(
+                  message: 'Адаптер BLE / USB',
+                  child: IconButton(
+                    onPressed: _openAdapterPicker,
+                    icon: Icon(
+                      Icons.bluetooth,
+                      size: 20,
+                      color: _isUsingHardware ? p.ok : p.accent,
+                    ),
+                  ),
                 ),
-              ),
+                Tooltip(
+                  message: 'Консоль HEX',
+                  child: IconButton(
+                    onPressed: _openUdsConsole,
+                    icon: const Icon(Icons.terminal, size: 20),
+                  ),
+                ),
+              ] else
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_horiz, size: 22),
+                  onSelected: (value) {
+                    if (value == 'adapter') _openAdapterPicker();
+                    if (value == 'guide') _openOnboardingGuide();
+                    if (value == 'console') _openUdsConsole();
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'adapter', child: Text('Адаптер BLE / USB')),
+                    PopupMenuItem(value: 'guide', child: Text('Гид подключения')),
+                    PopupMenuItem(value: 'console', child: Text('Консоль UDS / HEX')),
+                  ],
+                ),
               Padding(
-                padding: const EdgeInsets.only(right: 12, left: 4),
+                padding: const EdgeInsets.only(right: 12, left: 2),
                 child: FilledButton(
                   onPressed: _isBusy ? null : () => _runAutoScan(),
                   style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    minimumSize: const Size(0, 32),
                   ),
                   child: _isBusy
                       ? const SizedBox(

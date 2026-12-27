@@ -62,8 +62,8 @@ class CarTopologyWidget extends StatelessWidget {
             const SizedBox(height: 8),
             Center(
               child: SizedBox(
-                width: 310,
-                height: 310,
+                width: 332,
+                height: 320,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final w = constraints.maxWidth;
@@ -121,7 +121,7 @@ class CarTopologyWidget extends StatelessWidget {
     final faultCount = result?.dtcs.length ?? 0;
 
     return Positioned(
-      left: x - 41,
+      left: x - 45,
       top: y - 15,
       child: Tooltip(
         message: '${def.address} ${def.shortName} • ${faultCount == 0 ? "OK" : "Ошибок: $faultCount"}',
@@ -130,7 +130,7 @@ class CarTopologyWidget extends StatelessWidget {
           onTap: () => onSelectModule(isSelected ? null : def.address),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            width: 82,
+            width: 90,
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
             decoration: BoxDecoration(
               color: isSelected ? p.accent : p.nodeBg,

@@ -5,6 +5,7 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Жора Диагност — VAG диагностика.">
   <meta name="robots" content="noindex, nofollow">
 
@@ -37,13 +38,14 @@
       color: #1D1D1F;
       z-index: 9999;
       transition: opacity 0.25s ease;
+      pointer-events: none;
     }
     #zhora-splash img {
-      width: 88px;
-      height: 88px;
-      border-radius: 22px;
+      width: 84px;
+      height: 84px;
+      border-radius: 20px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.10);
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     #zhora-splash h1 {
       margin: 0;
@@ -62,16 +64,37 @@
   <div id="zhora-splash">
     <img src="icons/Icon-192.png" alt="Жора Диагност" />
     <h1>Жора Диагност</h1>
-    <p>Загрузка…</p>
+    <p id="zhora-splash-msg">Загрузка…</p>
   </div>
   <script>
-    window.addEventListener('flutter-first-frame', function () {
+    // Очищаем устаревший Service Worker прошлых версий, чтобы браузер не держал старый кеш
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        for (var i = 0; i < regs.length; i++) {
+          regs[i].unregister();
+        }
+      }).catch(function () {});
+    }
+    if ('caches' in window) {
+      caches.keys().then(function (keys) {
+        for (var i = 0; i < keys.length; i++) {
+          if (keys[i].indexOf('flutter') !== -1) {
+            caches.delete(keys[i]);
+          }
+        }
+      }).catch(function () {});
+    }
+
+    function hideZhoraSplash() {
       var splash = document.getElementById('zhora-splash');
       if (splash) {
         splash.style.opacity = '0';
-        setTimeout(function () { splash.remove(); }, 260);
+        setTimeout(function () { if (splash.parentNode) splash.remove(); }, 260);
       }
-    });
+    }
+    window.addEventListener('flutter-first-frame', hideZhoraSplash);
+    // Страховка: если событие первого кадра не пришло в нестандартном браузере, убираем заставку
+    setTimeout(hideZhoraSplash, 8000);
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
