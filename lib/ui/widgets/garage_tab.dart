@@ -4,6 +4,7 @@ import '../../models/vehicle_snapshot.dart';
 import '../../services/garage_repository.dart';
 import '../../services/pre_purchase_inspector.dart';
 import '../app_theme.dart';
+import 'apple_components.dart';
 
 class GarageTab extends StatefulWidget {
   const GarageTab({
@@ -33,28 +34,26 @@ class _GarageTabState extends State<GarageTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
-          title: const Text('Новая запись о ТО'),
+          title: const Text('Новая запись ТО'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
                   controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Что сделали (например: Замена масла + фильтры)',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Работы (например: Масло + фильтры)'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: kmCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Пробег (км)'),
+                  decoration: const InputDecoration(labelText: 'Пробег, км'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: costCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Стоимость (₽)'),
+                  decoration: const InputDecoration(labelText: 'Сумма, ₽'),
                 ),
                 const SizedBox(height: 8),
                 CheckboxListTile(
@@ -62,27 +61,21 @@ class _GarageTabState extends State<GarageTab> {
                   contentPadding: EdgeInsets.zero,
                   value: isOil,
                   onChanged: (v) => setDlgState(() => isOil = v ?? false),
-                  title: const Text('Сбросить интервал масла ДВС (7 500 км)'),
+                  title: const Text('Сбросить интервал масла ДВС'),
                 ),
                 CheckboxListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   value: isDsg,
                   onChanged: (v) => setDlgState(() => isDsg = v ?? false),
-                  title: const Text('Сбросить интервал масла DSG (60 000 км)'),
+                  title: const Text('Сбросить интервал масла DSG'),
                 ),
               ],
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Сохранить'),
-            ),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Отмена')),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Сохранить')),
           ],
         ),
       ),
@@ -96,12 +89,7 @@ class _GarageTabState extends State<GarageTab> {
         title: titleCtrl.text.trim(),
         costRub: int.tryParse(costCtrl.text.trim()) ?? 0,
       );
-      await widget.garage.addServiceLog(
-        car.vin,
-        entry,
-        isEngineOil: isOil,
-        isDsgOil: isDsg,
-      );
+      await widget.garage.addServiceLog(car.vin, entry, isEngineOil: isOil, isDsgOil: isDsg);
       widget.onGarageChanged();
       if (mounted) setState(() {});
     }
@@ -112,10 +100,10 @@ class _GarageTabState extends State<GarageTab> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Госномер автомобиля'),
+        title: const Text('Госномер'),
         content: TextField(
           controller: ctrl,
-          decoration: const InputDecoration(hintText: 'Например: А777МР 77'),
+          decoration: const InputDecoration(hintText: 'А777МР 77'),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Отмена')),
@@ -153,162 +141,117 @@ class _GarageTabState extends State<GarageTab> {
     final dsgRemain = dsgInterval - dsgSince;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: p.accent.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(Icons.garage, color: p.accent, size: 28),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            car.name,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'VIN: ${car.vin} • ${car.engineCode} • ${car.gearboxCode}',
-                            style: TextStyle(fontSize: 12, color: p.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    ActionChip(
-                      avatar: const Icon(Icons.edit, size: 16),
-                      label: Text('Госномер: ${car.plateNumber}'),
-                      onPressed: () => _showEditPlateDialog(car),
-                    ),
-                    Chip(
-                      label: Text('Реальный пробег: ${PrePurchaseReport.formatNum(currentKm)} км'),
-                    ),
-                  ],
-                ),
-              ],
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Гараж',
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
+                  ),
+                  Text(
+                    '${car.engineCode} • ${car.gearboxCode}',
+                    style: TextStyle(fontSize: 13, color: p.textMuted),
+                  ),
+                ],
+              ),
             ),
-          ),
+            FilledButton.icon(
+              onPressed: () => _showAddServiceDialog(car, currentKm),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('ТО'),
+            ),
+          ],
         ),
         const SizedBox(height: 14),
 
+        AppleGroupedCard(
+          children: [
+            ListTile(
+              dense: true,
+              title: const Text('Автомобиль', style: TextStyle(fontSize: 14)),
+              trailing: Text(car.name, style: TextStyle(fontSize: 13.5, color: p.textMuted)),
+            ),
+            ListTile(
+              dense: true,
+              title: const Text('VIN', style: TextStyle(fontSize: 14)),
+              trailing: Text(car.vin, style: TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: p.textMuted)),
+            ),
+            ListTile(
+              dense: true,
+              title: const Text('Пробег', style: TextStyle(fontSize: 14)),
+              trailing: Text(
+                '${PrePurchaseReport.formatNum(currentKm)} км',
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+              ),
+            ),
+            ListTile(
+              dense: true,
+              title: const Text('Госномер', style: TextStyle(fontSize: 14)),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(car.plateNumber, style: TextStyle(fontSize: 14, color: p.accent)),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right, size: 18, color: p.textFaint),
+                ],
+              ),
+              onTap: () => _showEditPlateDialog(car),
+            ),
+          ],
+        ),
+
+        const AppleSectionHeader(title: 'Напоминания ТО'),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Напоминания о регламентном ТО (VAG)',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
                 _MaintenanceBar(
                   palette: p,
-                  title: 'Масло двигателя (рекомендация TSI/TDI: раз в 7 500 км)',
+                  title: 'Масло ДВС',
                   progress: (oilSince / oilInterval).clamp(0.0, 1.0),
                   statusText: oilRemain > 0
-                      ? 'Осталось ${PrePurchaseReport.formatNum(oilRemain)} км'
-                      : 'Просрочено на ${PrePurchaseReport.formatNum(oilRemain.abs())} км!',
+                      ? '${PrePurchaseReport.formatNum(oilRemain)} км'
+                      : 'Просрочено',
                   urgent: oilRemain <= 1000,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 _MaintenanceBar(
                   palette: p,
-                  title: 'Масло в КПП / DSG (раз в 60 000 км)',
+                  title: 'Масло DSG',
                   progress: (dsgSince / dsgInterval).clamp(0.0, 1.0),
                   statusText: dsgRemain > 0
-                      ? 'Осталось ${PrePurchaseReport.formatNum(dsgRemain)} км'
-                      : 'Просрочено на ${PrePurchaseReport.formatNum(dsgRemain.abs())} км!',
+                      ? '${PrePurchaseReport.formatNum(dsgRemain)} км'
+                      : 'Просрочено',
                   urgent: dsgRemain <= 5000,
                 ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 16),
 
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Сервисная книжка (сохраняется локально)',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: () => _showAddServiceDialog(car, currentKm),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Добавить ТО'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        ...car.serviceLogs.map(
-          (log) => Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              leading: Icon(Icons.build_circle_outlined, color: p.ok),
-              title: Text(log.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+        const AppleSectionHeader(title: 'Сервисная книжка'),
+        AppleGroupedCard(
+          children: car.serviceLogs.map((log) {
+            return ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              title: Text(log.title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
               subtitle: Text(
-                '${log.date.toLocal().toString().substring(0, 10)} • '
-                '${PrePurchaseReport.formatNum(log.mileageKm)} км'
-                '${log.notes != null ? " • ${log.notes}" : ""}',
+                '${log.date.toLocal().toString().substring(0, 10)} • ${PrePurchaseReport.formatNum(log.mileageKm)} км',
                 style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
               trailing: Text(
                 '${PrePurchaseReport.formatNum(log.costRub)} ₽',
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.bold,
-                  color: p.accent,
-                ),
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: p.textPrimary),
               ),
-            ),
-          ),
+            );
+          }).toList(),
         ),
-        const SizedBox(height: 16),
-
-        if (widget.garage.vehicles.length > 1) ...[
-          Text(
-            'Все сохранённые автомобили в гараже (${widget.garage.vehicles.length})',
-            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          ...widget.garage.vehicles.map(
-            (v) => Card(
-              margin: const EdgeInsets.only(bottom: 6),
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.directions_car_outlined),
-                title: Text(v.name, style: const TextStyle(fontSize: 13.5)),
-                subtitle: Text(
-                  'VIN: ${v.vin} • Записей ТО: ${v.serviceLogs.length}',
-                  style: TextStyle(fontSize: 12, color: p.textMuted),
-                ),
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -337,19 +280,16 @@ class _MaintenanceBar extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(title, style: const TextStyle(fontSize: 13))),
-            Text(
-              statusText,
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: color),
-            ),
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500))),
+            Text(statusText, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         ClipRRect(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             value: progress,
-            minHeight: 8,
+            minHeight: 6,
             backgroundColor: palette.gridLine,
             color: color,
           ),

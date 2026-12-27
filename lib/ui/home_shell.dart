@@ -13,6 +13,7 @@ import '../transport/adapter_transport.dart';
 import '../transport/mock_vag_transport.dart';
 import '../transport/serial_transport.dart';
 import 'app_theme.dart';
+import 'widgets/apple_components.dart';
 import 'widgets/buyer_check_tab.dart';
 import 'widgets/garage_tab.dart';
 import 'widgets/health_diary_tab.dart';
@@ -51,11 +52,22 @@ class _HomeShellState extends State<HomeShell> {
   int _selectedTab = 0;
   bool _isBusy = false;
   double _scanProgress = 0;
-  String _statusMessage = 'Готов к диагностике (Эмулятор VAG • ISO-TP)';
+  String _busyText = '';
   VehicleSnapshot? _currentSnapshot;
 
   AdapterTransport get _activeTransport => _hardwareTransport ?? _mockTransport;
   bool get _isUsingHardware => _hardwareTransport != null;
+
+  static String _shortScenarioName(MockVagScenario s) {
+    return switch (s) {
+      MockVagScenario.rolledBackTiguan => 'VW Tiguan 2.0 TSI • Скрутка',
+      MockVagScenario.weakBatteryOctavia => 'Skoda Octavia A7 • АКБ',
+      MockVagScenario.cleanAudiA4 => 'Audi A4 B9 • Чистый',
+      MockVagScenario.passatDieselDpf => 'VW Passat B8 2.0 TDI • DPF',
+      MockVagScenario.golfGtiBoostLeak => 'VW Golf 7 GTI • Турбина',
+      MockVagScenario.rapidMisfirePcv => 'Skoda Rapid 1.6 • Пропуски',
+    };
+  }
 
   @override
   void initState() {
@@ -91,7 +103,7 @@ class _HomeShellState extends State<HomeShell> {
       _mockTransport.clearLogs();
       _mockTransport.setScenario(scenario);
     });
-    await _runAutoScan(note: 'Сканирование: ${scenario.title}');
+    await _runAutoScan(note: _shortScenarioName(scenario));
   }
 
   Future<void> _runAutoScan({String? note}) async {
@@ -100,21 +112,21 @@ class _HomeShellState extends State<HomeShell> {
     setState(() {
       _isBusy = true;
       _scanProgress = 0.05;
-      _statusMessage = 'Подключение к адаптеру...';
+      _busyText = 'Подключение…';
     });
 
     try {
       final label = _isUsingHardware
-          ? 'Реальный автомобиль VAG (${_activeTransport.name})'
-          : _mockTransport.scenario.title;
+          ? _activeTransport.name
+          : _shortScenarioName(_mockTransport.scenario);
       final snapshot = await _udsClient.runAutoScan(
         vehicleLabel: label,
-        note: note ?? 'Ручное сканирование',
+        note: note ?? 'Сканирование',
         onProgress: (index, total, message) {
           if (!mounted) return;
           setState(() {
             _scanProgress = total == 0 ? 0 : index / total;
-            _statusMessage = message;
+            _busyText = 'Опрос блоков $index/$total…';
           });
         },
       );
@@ -125,21 +137,18 @@ class _HomeShellState extends State<HomeShell> {
         currentMileageKm: snapshot.maxMileageKm,
       );
       if (!mounted) return;
-      setState(() {
-        _currentSnapshot = snapshot;
-        _statusMessage = 'Скан завершён • ${snapshot.modules.length} блоков • '
-            'Ошибок: ${snapshot.allDtcs.length}';
-      });
+      setState(() => _currentSnapshot = snapshot);
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _statusMessage = 'Ошибка сканирования: $e';
-      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ошибка: $e')),
+      );
     } finally {
       if (mounted) {
         setState(() {
           _isBusy = false;
           _scanProgress = 0;
+          _busyText = '';
         });
       }
     }
@@ -150,20 +159,18 @@ class _HomeShellState extends State<HomeShell> {
     _liveDataService.stopStreaming();
     setState(() {
       _isBusy = true;
-      _statusMessage = 'Отправка UDS 14 FF FF FF во все блоки...';
+      _busyText = 'Сброс ошибок…';
     });
     try {
       final cleared = await _udsClient.clearAllDtcs();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Ошибки очищены в $cleared блоках. Выполняю контрольный скан...'),
-        ),
+        SnackBar(content: Text('Ошибки сброшены ($cleared блоков)')),
       );
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
-    await _runAutoScan(note: 'Контрольный скан после сброса ошибок');
+    await _runAutoScan(note: 'После сброса ошибок');
   }
 
   Future<void> _writeCoding({
@@ -175,7 +182,7 @@ class _HomeShellState extends State<HomeShell> {
     _liveDataService.stopStreaming();
     setState(() {
       _isBusy = true;
-      _statusMessage = 'Security Access (27) + запись кодировки Блок $ecuAddress (2E 06 00)...';
+      _busyText = 'Запись кодировки…';
     });
     var ok = false;
     try {
@@ -190,12 +197,12 @@ class _HomeShellState extends State<HomeShell> {
     if (!mounted) return;
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Кодировка записана (с Security Access): $note')),
+        SnackBar(content: Text('Сохранено: $note')),
       );
       await _runAutoScan(note: note);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Блок отклонил запись кодировки')),
+        const SnackBar(content: Text('Блок отклонил запись')),
       );
     }
   }
@@ -248,12 +255,15 @@ class _HomeShellState extends State<HomeShell> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppPalette.of(context).barBg,
+      backgroundColor: AppPalette.of(context).bg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) {
         final p = AppPalette.of(ctx);
         return StatefulBuilder(
           builder: (ctx, setSheetState) => Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -261,12 +271,10 @@ class _HomeShellState extends State<HomeShell> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.bluetooth_searching, color: p.accent),
-                      const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          'Выбор OBD-II адаптера (BLE / USB COM / Эмулятор)',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          'Адаптер OBD-II',
+                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600, letterSpacing: -0.3),
                         ),
                       ),
                       IconButton(
@@ -275,41 +283,35 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: ListTile(
-                      leading: Icon(
-                        Icons.memory,
-                        color: !_isUsingHardware ? p.ok : p.textFaint,
+                  const SizedBox(height: 10),
+                  AppleGroupedCard(
+                    children: [
+                      ListTile(
+                        leading: Icon(Icons.memory, color: !_isUsingHardware ? p.ok : p.textFaint),
+                        title: const Text('Эмулятор VAG'),
+                        subtitle: Text('6 авто • ISO-TP / UDS', style: TextStyle(fontSize: 12.5, color: p.textMuted)),
+                        trailing: !_isUsingHardware
+                            ? AppleStatusPill(label: 'Активен', color: p.ok)
+                            : TextButton(
+                                onPressed: () async {
+                                  Navigator.of(ctx).pop();
+                                  await _switchScenario(_mockTransport.scenario);
+                                },
+                                child: const Text('Выбрать'),
+                              ),
                       ),
-                      title: const Text('Встроенный эмулятор VAG (6 автомобилей)'),
-                      subtitle: Text(
-                        'Многопакетный ISO-TP + Security Access 27 + 7F 78',
-                        style: TextStyle(fontSize: 12, color: p.textMuted),
-                      ),
-                      trailing: !_isUsingHardware
-                          ? const Chip(label: Text('Активен', style: TextStyle(fontSize: 11)))
-                          : TextButton(
-                              onPressed: () async {
-                                Navigator.of(ctx).pop();
-                                await _switchScenario(_mockTransport.scenario);
-                              },
-                              child: const Text('Выбрать'),
-                            ),
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-
-                  // --- Секция BLE (Android / iOS / Windows / Web) ---
+                  const SizedBox(height: 16),
                   Row(
                     children: [
                       const Expanded(
                         child: Text(
-                          'Bluetooth LE (Vgate vLinker MC+/FD+, OBDLink CX)',
-                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                          'Bluetooth LE',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                         ),
                       ),
-                      FilledButton.tonalIcon(
+                      FilledButton.tonal(
                         onPressed: scanningBle
                             ? null
                             : () async {
@@ -326,80 +328,64 @@ class _HomeShellState extends State<HomeShell> {
                                   setSheetState(() => scanningBle = false);
                                 }
                               },
-                        icon: scanningBle
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.search, size: 18),
-                        label: Text(scanningBle ? 'Поиск...' : 'Искать BLE'),
+                        child: Text(scanningBle ? 'Поиск…' : 'Найти BLE'),
                       ),
                     ],
                   ),
                   if (scanError != null) ...[
                     const SizedBox(height: 6),
-                    Text(
-                      'BLE: $scanError',
-                      style: TextStyle(fontSize: 12, color: p.warning),
-                    ),
+                    Text(scanError!, style: TextStyle(fontSize: 12, color: p.warning)),
                   ],
                   if (bleDevices.isNotEmpty) ...[
                     const SizedBox(height: 8),
-                    ...bleDevices.take(5).map(
-                      (d) => ListTile(
-                        dense: true,
-                        leading: Icon(
-                          d.looksLikeObd ? Icons.bluetooth_connected : Icons.bluetooth,
-                          color: d.looksLikeObd ? p.accent : p.textFaint,
-                        ),
-                        title: Text(d.name),
-                        subtitle: Text('${d.deviceId} • RSSI: ${d.rssi ?? "?"} dBm'),
-                        trailing: FilledButton(
-                          onPressed: () async {
-                            Navigator.of(ctx).pop();
-                            final ble = BleAdapterTransport(
-                              deviceId: d.deviceId,
-                              deviceName: d.name,
-                            );
-                            setState(() {
-                              _hardwareTransport = ble;
-                              _adapter = Elm327Adapter(ble);
-                              _udsClient = VagUdsClient(_adapter);
-                            });
-                            await _runAutoScan(note: 'Подключение к ${d.name}');
-                          },
-                          child: const Text('Подключить'),
-                        ),
-                      ),
+                    AppleGroupedCard(
+                      children: bleDevices.take(5).map((d) {
+                        return ListTile(
+                          leading: Icon(
+                            d.looksLikeObd ? Icons.bluetooth_connected : Icons.bluetooth,
+                            color: d.looksLikeObd ? p.accent : p.textFaint,
+                          ),
+                          title: Text(d.name),
+                          subtitle: Text('RSSI: ${d.rssi ?? "?"} dBm', style: TextStyle(fontSize: 12, color: p.textMuted)),
+                          trailing: TextButton(
+                            onPressed: () async {
+                              Navigator.of(ctx).pop();
+                              final ble = BleAdapterTransport(
+                                deviceId: d.deviceId,
+                                deviceName: d.name,
+                              );
+                              setState(() {
+                                _hardwareTransport = ble;
+                                _adapter = Elm327Adapter(ble);
+                                _udsClient = VagUdsClient(_adapter);
+                              });
+                              await _runAutoScan(note: d.name);
+                            },
+                            child: const Text('Подключить'),
+                          ),
+                        );
+                      }).toList(),
                     ),
                   ],
-
-                  // --- Секция USB / COM (Windows) ---
-                  const SizedBox(height: 14),
-                  const Divider(),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 16),
                   Row(
                     children: [
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Проводной USB / COM порт (Windows)',
-                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-                            ),
+                            const Text('USB / COM (Windows)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                             Text(
                               SerialPortHelper.isSupported
-                                  ? 'ELM327 USB / Vgate vLinker FS (115200 или 500000 бод)'
-                                  : 'Доступно при запуске десктопной Windows-версии (.exe)',
-                              style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                                  ? 'ELM327 USB / vLinker FS'
+                                  : 'Доступно в Windows-версии',
+                              style: TextStyle(fontSize: 12, color: p.textMuted),
                             ),
                           ],
                         ),
                       ),
                       if (SerialPortHelper.isSupported)
-                        OutlinedButton.icon(
+                        OutlinedButton(
                           onPressed: scanningCom
                               ? null
                               : () async {
@@ -410,8 +396,7 @@ class _HomeShellState extends State<HomeShell> {
                                     scanningCom = false;
                                   });
                                 },
-                          icon: const Icon(Icons.usb, size: 16),
-                          label: const Text('Обновить COM'),
+                          child: const Text('Обновить'),
                         ),
                     ],
                   ),
@@ -421,42 +406,37 @@ class _HomeShellState extends State<HomeShell> {
                       spacing: 8,
                       children: [38400, 115200, 500000].map((baud) {
                         return ChoiceChip(
-                          label: Text('$baud бод'),
+                          label: Text('$baud'),
                           selected: selectedBaud == baud,
                           onSelected: (_) => setSheetState(() => selectedBaud = baud),
                         );
                       }).toList(),
                     ),
-                    const SizedBox(height: 6),
-                    if (comPorts.isEmpty)
-                      Text(
-                        'COM-порты не обнаружены. Подключите USB-адаптер и нажмите «Обновить COM».',
-                        style: TextStyle(fontSize: 12, color: p.textMuted),
-                      )
-                    else
-                      ...comPorts.map(
-                        (port) => ListTile(
-                          dense: true,
-                          leading: Icon(Icons.usb, color: p.accent),
-                          title: Text(port.portName),
-                          subtitle: Text('${port.description ?? "COM"} • $selectedBaud baud'),
-                          trailing: FilledButton(
-                            onPressed: () async {
-                              Navigator.of(ctx).pop();
-                              final serial = SerialPortHelper.createTransport(
-                                portName: port.portName,
-                                baudRate: selectedBaud,
-                              );
-                              setState(() {
-                                _hardwareTransport = serial;
-                                _adapter = Elm327Adapter(serial);
-                                _udsClient = VagUdsClient(_adapter);
-                              });
-                              await _runAutoScan(note: 'Подключение по ${port.portName}');
-                            },
-                            child: const Text('Подключить'),
-                          ),
-                        ),
+                    const SizedBox(height: 8),
+                    if (comPorts.isNotEmpty)
+                      AppleGroupedCard(
+                        children: comPorts.map((port) {
+                          return ListTile(
+                            leading: Icon(Icons.usb, color: p.accent),
+                            title: Text(port.portName),
+                            trailing: TextButton(
+                              onPressed: () async {
+                                Navigator.of(ctx).pop();
+                                final serial = SerialPortHelper.createTransport(
+                                  portName: port.portName,
+                                  baudRate: selectedBaud,
+                                );
+                                setState(() {
+                                  _hardwareTransport = serial;
+                                  _adapter = Elm327Adapter(serial);
+                                  _udsClient = VagUdsClient(_adapter);
+                                });
+                                await _runAutoScan(note: port.portName);
+                              },
+                              child: const Text('Подключить'),
+                            ),
+                          );
+                        }).toList(),
                       ),
                   ],
                 ],
@@ -473,7 +453,10 @@ class _HomeShellState extends State<HomeShell> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: p.codeBg,
+      backgroundColor: p.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) {
         final logs = _activeTransport.logs.reversed.toList();
         return DraggableScrollableSheet(
@@ -483,21 +466,17 @@ class _HomeShellState extends State<HomeShell> {
           builder: (_, controller) => Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
                 child: Row(
                   children: [
-                    Icon(Icons.terminal, color: p.accent),
-                    const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        'Живой лог ELM327 / ISO-TP / UDS (HEX)',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                        'Консоль UDS / ISO-TP',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                       ),
                     ),
-                    Text(
-                      '${logs.length} пакетов',
-                      style: TextStyle(color: p.textMuted, fontSize: 12),
-                    ),
+                    Text('${logs.length}', style: TextStyle(color: p.textFaint, fontSize: 13)),
+                    const SizedBox(width: 8),
                     IconButton(
                       icon: const Icon(Icons.close),
                       onPressed: () => Navigator.of(ctx).pop(),
@@ -509,7 +488,7 @@ class _HomeShellState extends State<HomeShell> {
               Expanded(
                 child: ListView.builder(
                   controller: controller,
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(16),
                   itemCount: logs.length,
                   itemBuilder: (_, index) {
                     final item = logs[index];
@@ -520,13 +499,13 @@ class _HomeShellState extends State<HomeShell> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SizedBox(
-                            width: 34,
+                            width: 30,
                             child: Text(
                               item.direction,
                               style: TextStyle(
                                 fontFamily: 'monospace',
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
                                 color: isTx ? p.accent : p.ok,
                               ),
                             ),
@@ -568,7 +547,7 @@ class _HomeShellState extends State<HomeShell> {
         snapshot: snapshot,
         clusters: snapshot == null ? const [] : _rootCauseAnalyzer.analyze(snapshot),
         isBusy: _isBusy,
-        onRescan: () => _runAutoScan(note: 'Повторный Auto-Scan'),
+        onRescan: () => _runAutoScan(note: 'Повторный скан'),
         onClearDtcs: _clearAllDtcs,
       ),
       LiveDataTab(
@@ -601,12 +580,12 @@ class _HomeShellState extends State<HomeShell> {
     ];
 
     const navItems = [
-      (Icons.troubleshoot_outlined, Icons.troubleshoot, 'Скан'),
+      (Icons.radar_outlined, Icons.radar, 'Скан'),
       (Icons.speed_outlined, Icons.speed, 'Датчики'),
       (Icons.verified_user_outlined, Icons.verified_user, 'Подборщик'),
-      (Icons.monitor_heart_outlined, Icons.monitor_heart, 'Здоровье'),
-      (Icons.history_outlined, Icons.history, 'Кодировки'),
-      (Icons.garage_outlined, Icons.garage, 'Гараж'),
+      (Icons.favorite_border, Icons.favorite, 'Здоровье'),
+      (Icons.tune_outlined, Icons.tune, 'Кодировки'),
+      (Icons.directions_car_outlined, Icons.directions_car, 'Гараж'),
     ];
 
     return LayoutBuilder(
@@ -615,217 +594,206 @@ class _HomeShellState extends State<HomeShell> {
 
         return Scaffold(
           appBar: AppBar(
+            titleSpacing: 16,
             title: Row(
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(9),
                   child: Image.asset(
                     'assets/images/app_icon.png',
-                    width: 34,
-                    height: 34,
-                    errorBuilder: (_, _, _) => Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: p.accent.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(Icons.radar, color: p.accent, size: 20),
-                    ),
+                    width: 30,
+                    height: 30,
+                    errorBuilder: (_, _, _) => Icon(Icons.radar, color: p.accent, size: 22),
                   ),
                 ),
                 const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Жора Диагност',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      _isUsingHardware
-                          ? 'VAG UDS • ${_activeTransport.name}'
-                          : 'VAG UDS • ISO-TP / BLE / USB',
-                      style: TextStyle(fontSize: 11, color: p.textMuted),
-                    ),
-                  ],
+                const Text(
+                  'Жора Диагност',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -0.3),
                 ),
               ],
             ),
             actions: [
               Tooltip(
-                message: isDark ? 'Включить светлую тему (на солнце)' : 'Включить тёмную гаражную тему',
+                message: isDark ? 'Светлая тема' : 'Тёмная тема',
                 child: IconButton(
                   onPressed: widget.onToggleTheme,
-                  icon: Icon(isDark ? Icons.wb_sunny_outlined : Icons.dark_mode_outlined),
+                  icon: Icon(
+                    isDark ? Icons.wb_sunny_outlined : Icons.dark_mode_outlined,
+                    size: 21,
+                  ),
                 ),
               ),
               Tooltip(
-                message: 'Гид подключения адаптера',
+                message: 'Гид подключения',
                 child: IconButton(
                   onPressed: _openOnboardingGuide,
-                  icon: const Icon(Icons.help_outline),
+                  icon: const Icon(Icons.help_outline, size: 21),
                 ),
               ),
               Tooltip(
-                message: 'Выбрать BLE / USB адаптер или Эмулятор',
+                message: 'Адаптер BLE / USB',
                 child: IconButton(
                   onPressed: _openAdapterPicker,
                   icon: Icon(
                     Icons.bluetooth,
+                    size: 21,
                     color: _isUsingHardware ? p.ok : p.accent,
                   ),
                 ),
               ),
               Tooltip(
-                message: 'Открыть HEX-консоль (ISO-TP / UDS)',
+                message: 'Консоль HEX',
                 child: IconButton(
                   onPressed: _openUdsConsole,
-                  icon: const Icon(Icons.terminal),
+                  icon: const Icon(Icons.terminal, size: 20),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.only(right: 10),
-                child: FilledButton.tonalIcon(
+                padding: const EdgeInsets.only(right: 12, left: 4),
+                child: FilledButton(
                   onPressed: _isBusy ? null : () => _runAutoScan(),
-                  icon: _isBusy
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    minimumSize: const Size(0, 34),
+                  ),
+                  child: _isBusy
                       ? const SizedBox(
                           width: 14,
                           height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                         )
-                      : const Icon(Icons.refresh, size: 18),
-                  label: const Text('Auto-Scan'),
+                      : const Text('Скан', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
               ),
             ],
             bottom: PreferredSize(
-              preferredSize: Size.fromHeight(_isBusy ? 62 : 56),
+              preferredSize: Size.fromHeight(_isBusy ? 52 : 48),
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Row(
-                      children: [
-                        Icon(Icons.directions_car, size: 18, color: p.textMuted),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<MockVagScenario>(
-                              value: _mockTransport.scenario,
-                              isExpanded: true,
-                              dropdownColor: p.card,
-                              style: TextStyle(fontSize: 13, color: p.textPrimary),
-                              items: MockVagScenario.values
-                                  .map(
-                                    (s) => DropdownMenuItem(
-                                      value: s,
-                                      child: Text(
-                                        s.title,
-                                        overflow: TextOverflow.ellipsis,
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    child: Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: p.bg,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.directions_car_outlined, size: 16, color: p.textFaint),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<MockVagScenario>(
+                                value: _mockTransport.scenario,
+                                isExpanded: true,
+                                isDense: true,
+                                dropdownColor: p.card,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: p.textPrimary,
+                                ),
+                                items: MockVagScenario.values
+                                    .map(
+                                      (s) => DropdownMenuItem(
+                                        value: s,
+                                        child: Text(
+                                          _shortScenarioName(s),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: _isBusy
-                                  ? null
-                                  : (v) {
-                                      if (v != null) _switchScenario(v);
-                                    },
+                                    )
+                                    .toList(),
+                                onChanged: _isBusy
+                                    ? null
+                                    : (v) {
+                                        if (v != null) _switchScenario(v);
+                                      },
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                          if (_isBusy && _busyText.isNotEmpty)
+                            Text(_busyText, style: TextStyle(fontSize: 11.5, color: p.accent)),
+                        ],
+                      ),
                     ),
                   ),
                   if (_isBusy)
                     LinearProgressIndicator(
                       value: _scanProgress > 0 ? _scanProgress : null,
-                      minHeight: 3,
-                    ),
+                      minHeight: 2,
+                      color: p.accent,
+                      backgroundColor: Colors.transparent,
+                    )
+                  else
+                    Divider(height: 0.6, thickness: 0.6, color: p.separator),
                 ],
               ),
             ),
           ),
           body: Row(
             children: [
-              if (wide)
+              if (wide) ...[
                 NavigationRail(
                   backgroundColor: p.barBg,
                   selectedIndex: _selectedTab,
                   labelType: NavigationRailLabelType.all,
+                  indicatorColor: p.accent.withValues(alpha: 0.12),
+                  selectedIconTheme: IconThemeData(color: p.accent),
+                  selectedLabelTextStyle: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.accent,
+                  ),
+                  unselectedLabelTextStyle: TextStyle(fontSize: 11.5, color: p.textMuted),
                   onDestinationSelected: (i) => setState(() => _selectedTab = i),
                   destinations: navItems
                       .map(
                         (e) => NavigationRailDestination(
-                          icon: Icon(e.$1),
-                          selectedIcon: Icon(e.$2),
+                          icon: Icon(e.$1, size: 22),
+                          selectedIcon: Icon(e.$2, size: 22),
                           label: Text(e.$3),
                         ),
                       )
                       .toList(),
                 ),
+                VerticalDivider(width: 0.6, thickness: 0.6, color: p.separator),
+              ],
               Expanded(
-                child: Column(
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                      color: p.statusBarBg,
-                      child: Row(
-                        children: [
-                          Icon(
-                            _isBusy ? Icons.sync : Icons.check_circle_outline,
-                            size: 14,
-                            color: _isBusy ? p.accent : p.ok,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _statusMessage,
-                              style: TextStyle(fontSize: 12, color: p.textMuted),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (snapshot != null)
-                            Text(
-                              'VIN: ${snapshot.vin}',
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 11,
-                                color: p.textFaint,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1060),
-                          child: pages[_selectedTab],
-                        ),
-                      ),
-                    ),
-                  ],
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 860),
+                    child: pages[_selectedTab],
+                  ),
                 ),
               ),
             ],
           ),
           bottomNavigationBar: wide
               ? null
-              : NavigationBar(
-                  selectedIndex: _selectedTab,
-                  labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                  onDestinationSelected: (i) => setState(() => _selectedTab = i),
-                  destinations: navItems
-                      .map(
-                        (e) => NavigationDestination(
-                          icon: Icon(e.$1, size: 22),
-                          selectedIcon: Icon(e.$2, size: 22),
-                          label: e.$3,
-                        ),
-                      )
-                      .toList(),
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Divider(height: 0.6, thickness: 0.6, color: p.separator),
+                    NavigationBar(
+                      height: 64,
+                      selectedIndex: _selectedTab,
+                      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                      onDestinationSelected: (i) => setState(() => _selectedTab = i),
+                      destinations: navItems
+                          .map(
+                            (e) => NavigationDestination(
+                              icon: Icon(e.$1, size: 22),
+                              selectedIcon: Icon(e.$2, size: 22, color: p.accent),
+                              label: e.$3,
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ],
                 ),
         );
       },

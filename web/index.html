@@ -5,19 +5,16 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="Жора Диагност — кроссплатформенная VAG-диагностика (UDS / BLE / USB).">
+  <meta name="description" content="Жора Диагност — VAG диагностика.">
   <meta name="robots" content="noindex, nofollow">
 
-  <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Жора Диагност">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>Жора Диагност — VAG</title>
+  <title>Жора Диагност</title>
   <link rel="manifest" href="manifest.json">
 
   <style>
@@ -26,8 +23,8 @@
       padding: 0;
       width: 100%;
       height: 100%;
-      background-color: #0E131B;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #F2F2F7;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
     }
     #zhora-splash {
       position: fixed;
@@ -36,28 +33,28 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at center, #162234 0%, #0E131B 75%);
-      color: #F8FAFC;
+      background-color: #F2F2F7;
+      color: #1D1D1F;
       z-index: 9999;
       transition: opacity 0.25s ease;
     }
     #zhora-splash img {
-      width: 108px;
-      height: 108px;
-      border-radius: 24px;
-      box-shadow: 0 12px 36px rgba(56, 189, 248, 0.28);
-      margin-bottom: 18px;
+      width: 88px;
+      height: 88px;
+      border-radius: 22px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.10);
+      margin-bottom: 16px;
     }
     #zhora-splash h1 {
       margin: 0;
-      font-size: 22px;
-      font-weight: 700;
-      letter-spacing: 0.4px;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.3px;
     }
     #zhora-splash p {
       margin: 6px 0 0;
       font-size: 13px;
-      color: #94A3B8;
+      color: #6E6E73;
     }
   </style>
 </head>
@@ -65,7 +62,7 @@
   <div id="zhora-splash">
     <img src="icons/Icon-192.png" alt="Жора Диагност" />
     <h1>Жора Диагност</h1>
-    <p>Инициализация VAG UDS...</p>
+    <p>Загрузка…</p>
   </div>
   <script>
     window.addEventListener('flutter-first-frame', function () {

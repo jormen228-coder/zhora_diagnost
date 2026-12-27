@@ -251,30 +251,33 @@ void main() {
     expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
   });
 
-  testWidgets('ZhoraDiagnostApp рендерит все 6 разделов, переключает светлую тему и открывает гид', (tester) async {
+  testWidgets('ZhoraDiagnostApp (Apple UI): 6 разделов, светлая/тёмная тема, шторка и гид', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const ZhoraDiagnostApp());
     expect(find.text('Жора Диагност'), findsOneWidget);
 
     await tester.pumpAndSettle(const Duration(milliseconds: 200));
-    expect(find.textContaining('Интерактивная схема блоков VAG'), findsOneWidget);
+    expect(find.text('Схема блоков'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Главные причины'), 200);
+    expect(find.text('Главные причины'), findsOneWidget);
 
-    // Переключаем тему на светлую дневную (иконка солнца)
-    await tester.tap(find.byIcon(Icons.wb_sunny_outlined));
-    await tester.pumpAndSettle();
+    // По умолчанию активна светлая тема Apple -> переключаем в спокойную тёмную
     expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.wb_sunny_outlined), findsOneWidget);
 
     // Открываем и закрываем гид подключения адаптера
     await tester.tap(find.byIcon(Icons.help_outline));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Добро пожаловать в «Жору Диагноста»'), findsOneWidget);
-    await tester.tap(find.text('Пропустить'));
+    expect(find.text('Подключение адаптера'), findsOneWidget);
+    await tester.tap(find.text('Закрыть'));
     await tester.pumpAndSettle();
 
-    // Проходим по всем остальным вкладкам в светлой теме
+    // Проходим по всем остальным 5 вкладкам
     await tester.tap(find.text('Датчики'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Живые датчики VAG'), findsOneWidget);
+    expect(find.text('Наддув: запрос и факт'), findsOneWidget);
 
     await tester.tap(find.text('Подборщик'));
     await tester.pumpAndSettle();
@@ -282,14 +285,16 @@ void main() {
 
     await tester.tap(find.text('Здоровье'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Дневник здоровья VAG'), findsOneWidget);
+    expect(find.text('Цепь ГРМ'), findsOneWidget);
 
     await tester.tap(find.text('Кодировки'));
     await tester.pumpAndSettle();
-    expect(find.text('Security Access (27)'), findsOneWidget);
+    expect(find.text('Тест стрелок при запуске (Staging)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Экспертные инструменты'), 250);
+    expect(find.text('Экспертные инструменты'), findsOneWidget);
 
     await tester.tap(find.text('Гараж'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Напоминания о регламентном ТО'), findsOneWidget);
+    expect(find.text('Напоминания ТО'), findsOneWidget);
   });
 }

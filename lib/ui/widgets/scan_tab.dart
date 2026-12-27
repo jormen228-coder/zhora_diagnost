@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/dtc_entry.dart';
 import '../../models/vehicle_snapshot.dart';
-import '../../protocol/vag_dtc_dictionary.dart';
 import '../../services/root_cause_analyzer.dart';
 import '../app_theme.dart';
+import 'apple_components.dart';
 import 'car_topology_widget.dart';
 
 class ScanTab extends StatefulWidget {
@@ -30,6 +30,198 @@ class ScanTab extends StatefulWidget {
 class _ScanTabState extends State<ScanTab> {
   String? _selectedEcuAddress;
 
+  void _openClusterSheet(RootCauseCluster cluster) {
+    final p = AppPalette.of(context);
+    final accent = switch (cluster.severity) {
+      DtcSeverity.critical => p.danger,
+      DtcSeverity.warning => p.warning,
+      DtcSeverity.info => p.accent,
+    };
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: p.bg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  AppleStatusPill(label: '${cluster.totalAffectedCount} ош.', color: accent),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                cluster.title,
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
+                  color: p.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                cluster.summary,
+                style: TextStyle(fontSize: 14, height: 1.45, color: p.textMuted),
+              ),
+              if (cluster.consequenceDtcs.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: cluster.consequenceDtcs
+                      .map((c) => Chip(label: Text('${c.ecuName} ${c.code}', style: const TextStyle(fontSize: 11.5))))
+                      .toList(),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Text(
+                'Что проверить',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.textPrimary),
+              ),
+              const SizedBox(height: 8),
+              AppleGroupedCard(
+                children: cluster.actionChecklist
+                    .map(
+                      (step) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        child: Text(
+                          step,
+                          style: TextStyle(fontSize: 13.5, height: 1.4, color: p.textPrimary),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: p.ok.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  cluster.moneySavedHint,
+                  style: TextStyle(fontSize: 13, color: p.moneySavedText),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openModuleSheet(ModuleScanResult m) {
+    final p = AppPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: p.bg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${m.address} ${m.shortName}',
+                      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              Text(
+                'ПО ${m.partNumber ?? "—"} (v${m.softwareVersion ?? "—"})'
+                '${m.mileageKm != null ? " • ${m.mileageKm} км" : ""}',
+                style: TextStyle(fontSize: 13, color: p.textMuted),
+              ),
+              const SizedBox(height: 16),
+              if (m.dtcs.isEmpty)
+                AppleGroupedCard(
+                  children: [
+                    ListTile(
+                      leading: Icon(Icons.check_circle, color: p.ok),
+                      title: const Text('Ошибок нет'),
+                    ),
+                  ],
+                )
+              else
+                AppleGroupedCard(
+                  children: m.dtcs.map((d) {
+                    final sevColor = switch (d.severity) {
+                      DtcSeverity.critical => p.danger,
+                      DtcSeverity.warning => p.warning,
+                      DtcSeverity.info => p.accent,
+                    };
+                    return Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              AppleStatusPill(label: d.code, color: sevColor),
+                              const SizedBox(width: 8),
+                              Text(d.statusLabel, style: TextStyle(fontSize: 12, color: p.textFaint)),
+                              const Spacer(),
+                              if (d.estimatedRepairRub != null)
+                                Text(
+                                  d.estimatedRepairRub!,
+                                  style: TextStyle(fontSize: 12, color: p.textMuted),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(d.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 4),
+                          Text(d.description, style: TextStyle(fontSize: 13, color: p.textMuted)),
+                          if (d.freezeFrame != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'Стоп-кадр: ${d.freezeFrame!.mileageKm} км • '
+                              '${d.freezeFrame!.voltageV.toStringAsFixed(1)} V • '
+                              '${d.freezeFrame!.engineRpm} об/мин • ${d.freezeFrame!.coolantTempC}°C',
+                              style: TextStyle(fontSize: 12, color: p.accent),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AppPalette.of(context);
@@ -43,378 +235,184 @@ class _ScanTabState extends State<ScanTab> {
         ? snap.modules
         : snap.modules.where((m) => m.address == _selectedEcuAddress).toList();
 
+    final statusColor = totalDtcs == 0
+        ? p.ok
+        : snap.allDtcs.any((d) => d.severity == DtcSeverity.critical)
+            ? p.danger
+            : p.warning;
+
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
+        // --- Лаконичная верхняя сводка (минимум текста) ---
+        Row(
           children: [
-            _MetricChip(
-              palette: p,
-              icon: Icons.memory,
-              label: 'Блоки VAG',
-              value: '${snap.modules.where((m) => m.reachable).length}/${snap.modules.length}',
-              color: p.accent,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    totalDtcs == 0 ? 'Всё в порядке' : 'Ошибок: $totalDtcs',
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.6,
+                      color: statusColor,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    totalDtcs == 0
+                        ? 'Все ${snap.modules.length} блоков чистые'
+                        : 'Причин: ${widget.clusters.length} • VIN ${snap.vin}',
+                    style: TextStyle(fontSize: 13, color: p.textMuted),
+                  ),
+                ],
+              ),
             ),
-            _MetricChip(
-              palette: p,
-              icon: Icons.warning_amber_rounded,
-              label: 'Ошибки DTC',
-              value: '$totalDtcs',
-              color: totalDtcs == 0 ? p.ok : p.danger,
+            if (totalDtcs > 0)
+              OutlinedButton(
+                onPressed: widget.isBusy ? null : widget.onClearDtcs,
+                child: const Text('Сбросить'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // --- 3 чистые цифры (Apple Health style) ---
+        Row(
+          children: [
+            Expanded(
+              child: AppleStatCard(
+                label: 'Блоки',
+                value: '${snap.modules.where((m) => m.reachable).length}/${snap.modules.length}',
+              ),
             ),
-            _MetricChip(
-              palette: p,
-              icon: Icons.battery_charging_full,
-              label: 'АКБ',
-              value: '${snap.metrics.batteryVoltageV.toStringAsFixed(1)} V',
-              color: snap.metrics.batteryVoltageV < 12.0 ? p.warning : p.ok,
+            const SizedBox(width: 10),
+            Expanded(
+              child: AppleStatCard(
+                label: 'АКБ',
+                value: snap.metrics.batteryVoltageV.toStringAsFixed(1),
+                unit: 'V',
+                valueColor: snap.metrics.batteryVoltageV < 12.0 ? p.warning : p.textPrimary,
+              ),
             ),
-            _MetricChip(
-              palette: p,
-              icon: Icons.speed,
-              label: 'Сброс ошибок',
-              value: '${snap.metrics.distanceSinceClearKm} км назад',
-              color: snap.metrics.distanceSinceClearKm < 150 ? p.danger : p.textMuted,
-            ),
-            _MetricChip(
-              palette: p,
-              icon: Icons.menu_book_outlined,
-              label: 'База кодов VAG',
-              value: '${VagDtcDictionary.totalEntries} кодов',
-              color: p.accent,
+            const SizedBox(width: 10),
+            Expanded(
+              child: AppleStatCard(
+                label: 'Сброс',
+                value: '${snap.metrics.distanceSinceClearKm}',
+                unit: 'км',
+                valueColor: snap.metrics.distanceSinceClearKm < 150 ? p.danger : p.textPrimary,
+              ),
             ),
           ],
         ),
         const SizedBox(height: 16),
 
+        // --- 2D-схема авто ---
         CarTopologyWidget(
           modules: snap.modules,
           selectedAddress: _selectedEcuAddress,
           onSelectModule: (addr) => setState(() => _selectedEcuAddress = addr),
         ),
-        const SizedBox(height: 16),
 
-        Row(
-          children: [
-            Icon(Icons.auto_awesome, color: p.accent, size: 20),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                'Детектор первопричины 2.0',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-            ),
-            if (totalDtcs > 0)
-              OutlinedButton.icon(
-                onPressed: widget.isBusy ? null : widget.onClearDtcs,
-                icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                label: const Text('Сбросить ошибки'),
-              ),
-          ],
+        // --- Главные причины (компактно, подробности по клику!) ---
+        if (widget.clusters.isNotEmpty) ...[
+          const AppleSectionHeader(title: 'Главные причины'),
+          AppleGroupedCard(
+            children: widget.clusters.map((cluster) {
+              final accent = switch (cluster.severity) {
+                DtcSeverity.critical => p.danger,
+                DtcSeverity.warning => p.warning,
+                DtcSeverity.info => p.accent,
+              };
+              return ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                leading: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+                ),
+                title: Text(
+                  cluster.title,
+                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  cluster.consequenceDtcs.isEmpty
+                      ? 'Нажмите для плана проверки'
+                      : 'Включает ${cluster.consequenceDtcs.length} следствий • Нажмите подробнее',
+                  style: TextStyle(fontSize: 12.5, color: p.textMuted),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppleStatusPill(label: '${cluster.totalAffectedCount}', color: accent),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right, size: 18, color: p.textFaint),
+                  ],
+                ),
+                onTap: () => _openClusterSheet(cluster),
+              );
+            }).toList(),
+          ),
+        ],
+
+        // --- Блоки управления (единый iOS-список) ---
+        AppleSectionHeader(
+          title: _selectedEcuAddress == null
+              ? 'Блоки управления'
+              : 'Блок $_selectedEcuAddress',
+          trailing: _selectedEcuAddress == null
+              ? null
+              : TextButton(
+                  onPressed: () => setState(() => _selectedEcuAddress = null),
+                  child: const Text('Показать все'),
+                ),
         ),
-        const SizedBox(height: 8),
-
-        if (widget.clusters.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Row(
-                children: [
-                  Icon(Icons.check_circle, color: p.ok, size: 32),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Ошибок по блокам не обнаружено',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Все 10 опрошенных ЭБУ VAG чистые. Перейдите в «Датчики» или «Подборщик».',
-                          style: TextStyle(color: p.textMuted, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          ...widget.clusters.map((cluster) => _RootCauseCard(cluster: cluster, palette: p)),
-
-        const SizedBox(height: 20),
-
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _selectedEcuAddress == null
-                    ? 'Опрошенные блоки управления (${snap.modules.length})'
-                    : 'Выбранный блок на схеме: $_selectedEcuAddress',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-            ),
-            if (_selectedEcuAddress != null)
-              TextButton(
-                onPressed: () => setState(() => _selectedEcuAddress = null),
-                child: const Text('Сбросить фильтр'),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        ...filteredModules.map((m) {
-          final hasFaults = m.dtcs.isNotEmpty;
-          final badgeColor = m.hasCriticalFault
-              ? p.danger
-              : hasFaults
-                  ? p.warning
-                  : p.ok;
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ExpansionTile(
-              initiallyExpanded: _selectedEcuAddress == m.address,
-              leading: CircleAvatar(
-                backgroundColor: badgeColor.withValues(alpha: 0.16),
+        AppleGroupedCard(
+          children: filteredModules.map((m) {
+            final hasFaults = m.dtcs.isNotEmpty;
+            final badgeColor = m.hasCriticalFault
+                ? p.danger
+                : hasFaults
+                    ? p.warning
+                    : p.ok;
+            return ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              leading: SizedBox(
+                width: 28,
                 child: Text(
                   m.address,
-                  style: TextStyle(fontWeight: FontWeight.bold, color: badgeColor),
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    color: p.textFaint,
+                  ),
                 ),
               ),
               title: Text(
-                '${m.address} — ${m.shortName}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                m.shortName,
+                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: Text(
-                'ПО: ${m.partNumber ?? "—"} (v${m.softwareVersion ?? "—"})'
-                '${m.mileageKm != null ? " • Пробег: ${m.mileageKm} км" : ""}',
-                style: TextStyle(fontSize: 12, color: p.textMuted),
-              ),
-              trailing: Chip(
-                label: Text(
-                  hasFaults ? '${m.dtcs.length} ош.' : 'OK',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: badgeColor),
-                ),
-                backgroundColor: badgeColor.withValues(alpha: 0.12),
-                side: BorderSide.none,
-              ),
-              children: [
-                if (m.dtcs.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Неисправностей не найдено.',
-                        style: TextStyle(color: p.textMuted, fontSize: 13),
-                      ),
-                    ),
-                  )
-                else
-                  ...m.dtcs.map(
-                    (d) => ListTile(
-                      dense: true,
-                      title: Text(
-                        '${d.code} — ${d.title}',
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Статус: ${d.statusLabel} • UDS: 0x${d.rawUdsHex}'
-                            '${d.estimatedRepairRub != null ? " • Ремонт: ${d.estimatedRepairRub}" : ""}',
-                            style: TextStyle(fontSize: 12, color: p.textMuted),
-                          ),
-                          if (d.freezeFrame != null)
-                            Text(
-                              'Стоп-кадр: ${d.freezeFrame!.mileageKm} км • '
-                              '${d.freezeFrame!.voltageV.toStringAsFixed(1)}V • '
-                              '${d.freezeFrame!.engineRpm} об/мин • '
-                              '${d.freezeFrame!.coolantTempC}°C',
-                              style: TextStyle(fontSize: 12, color: p.accent),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        }),
-      ],
-    );
-  }
-}
-
-class _RootCauseCard extends StatelessWidget {
-  const _RootCauseCard({required this.cluster, required this.palette});
-
-  final RootCauseCluster cluster;
-  final AppPalette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = switch (cluster.severity) {
-      DtcSeverity.critical => palette.danger,
-      DtcSeverity.warning => palette.warning,
-      DtcSeverity.info => palette.accent,
-    };
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: accent.withValues(alpha: 0.55), width: 1.2),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.hub, color: accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    cluster.title,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: accent,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    'Ошибок: ${cluster.totalAffectedCount}',
-                    style: TextStyle(fontSize: 12, color: accent, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              cluster.summary,
-              style: TextStyle(fontSize: 13.5, height: 1.4, color: palette.textPrimary),
-            ),
-            if (cluster.consequenceDtcs.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: cluster.consequenceDtcs
-                    .map(
-                      (c) => Chip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(
-                          'Следствие: ${c.ecuAddress} ${c.ecuName} (${c.code})',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Text(
-              'План действий (от простого к сложному):',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: palette.textMuted,
-              ),
-            ),
-            const SizedBox(height: 6),
-            ...cluster.actionChecklist.map(
-              (step) => Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  step,
-                  style: TextStyle(fontSize: 13, color: palette.textMuted, height: 1.35),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: palette.ok.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: palette.ok.withValues(alpha: 0.3)),
-              ),
-              child: Row(
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.savings_outlined, size: 18, color: palette.ok),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      cluster.moneySavedHint,
-                      style: TextStyle(fontSize: 12.5, color: palette.moneySavedText),
-                    ),
+                  AppleStatusPill(
+                    label: hasFaults ? '${m.dtcs.length}' : 'OK',
+                    color: badgeColor,
                   ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right, size: 18, color: p.textFaint),
                 ],
               ),
-            ),
-          ],
+              onTap: () => _openModuleSheet(m),
+            );
+          }).toList(),
         ),
-      ),
-    );
-  }
-}
-
-class _MetricChip extends StatelessWidget {
-  const _MetricChip({
-    required this.palette,
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final AppPalette palette;
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.cardBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: TextStyle(fontSize: 11, color: palette.textFaint)),
-              Text(
-                value,
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color),
-              ),
-            ],
-          ),
-        ],
-      ),
+      ],
     );
   }
 }

@@ -6,6 +6,7 @@ import '../../models/vehicle_snapshot.dart';
 import '../../services/pdf_report_generator.dart';
 import '../../services/pre_purchase_inspector.dart';
 import '../app_theme.dart';
+import 'apple_components.dart';
 
 class BuyerCheckTab extends StatefulWidget {
   const BuyerCheckTab({
@@ -46,11 +47,54 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось сформировать PDF: $e')),
+        SnackBar(content: Text('Ошибка PDF: $e')),
       );
     } finally {
       if (mounted) setState(() => _generatingPdf = false);
     }
+  }
+
+  void _showCheckDetails(BuyerCheckItem item) {
+    final p = AppPalette.of(context);
+    final color = switch (item.status) {
+      CheckStatus.ok => p.ok,
+      CheckStatus.warning => p.warning,
+      CheckStatus.critical => p.danger,
+    };
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.bg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                AppleStatusPill(label: item.valueText, color: color),
+                const Spacer(),
+                IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(ctx).pop()),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(item.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Text(item.details, style: TextStyle(fontSize: 14, height: 1.45, color: p.textMuted)),
+            if (item.estimatedCostRub > 0) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Вложения: ~${PrePurchaseReport.formatNum(item.estimatedCostRub)} ₽',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.textPrimary),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -62,223 +106,177 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final (verdictColor, verdictIcon) = switch (rep.verdict) {
-      BuyerVerdictLevel.green => (p.ok, Icons.verified),
-      BuyerVerdictLevel.yellow => (p.warning, Icons.warning_amber_rounded),
-      BuyerVerdictLevel.red => (p.danger, Icons.gpp_bad),
+    final (verdictColor, shortVerdict) = switch (rep.verdict) {
+      BuyerVerdictLevel.green => (p.ok, 'Можно брать'),
+      BuyerVerdictLevel.yellow => (p.warning, 'С торгом'),
+      BuyerVerdictLevel.red => (p.danger, 'Высокий риск'),
     };
 
     final extraSum = _selectedExtras.fold<int>(0, (sum, e) => sum + e.costRub);
     final grandTotal = rep.estimatedInvestmentRub + extraSum;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            gradient: LinearGradient(
-              colors: [
-                verdictColor.withValues(alpha: p.isDark ? 0.22 : 0.14),
-                p.card,
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            border: Border.all(color: verdictColor.withValues(alpha: 0.6), width: 1.4),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(verdictIcon, color: verdictColor, size: 34),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'ВЕРДИКТ АВТОПОДБОРЩИКА VAG',
-                          style: TextStyle(
-                            fontSize: 11,
-                            letterSpacing: 1.1,
-                            color: p.textMuted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          rep.headline,
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: verdictColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(rep.recommendation, style: const TextStyle(fontSize: 14, height: 1.4)),
-              const SizedBox(height: 14),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: p.codeBg.withValues(alpha: p.isDark ? 0.7 : 0.8),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Wrap(
-                  spacing: 16,
-                  runSpacing: 10,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Итого обоснованный торг / вложения',
-                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
-                        ),
-                        Text(
-                          grandTotal == 0
-                              ? '0 ₽ (вложений не требуется)'
-                              : '~${PrePurchaseReport.formatNum(grandTotal)} ₽'
-                                  '${extraSum > 0 ? " (ЭБУ: ${PrePurchaseReport.formatNum(rep.estimatedInvestmentRub)} + осмотр: ${PrePurchaseReport.formatNum(extraSum)})" : ""}',
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.icon(
-                          onPressed: _generatingPdf ? null : () => _downloadPdf(snap, rep),
-                          icon: _generatingPdf
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.picture_as_pdf, size: 18),
-                          label: const Text('Скачать PDF'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () async {
-                            final text = rep.buildShareableText(
-                              snap,
-                              selectedExtras: _selectedExtras,
-                            );
-                            await Clipboard.setData(ClipboardData(text: text));
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Текстовый отчёт скопирован (для Telegram/WhatsApp)'),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.copy_all, size: 18),
-                          label: const Text('Копировать текст'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
+        // --- Лаконичная карточка вердикта ---
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(Icons.compare_arrows, color: p.accent),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Сверка пробега по блокам ЭБУ',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    AppleStatusPill(label: shortVerdict, color: verdictColor),
+                    const Spacer(),
+                    Text(
+                      grandTotal == 0
+                          ? '0 ₽'
+                          : '~${PrePurchaseReport.formatNum(grandTotal)} ₽',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.5,
+                        color: p.textPrimary,
                       ),
                     ),
-                    if (rep.mileageDiscrepancyKm > 2000)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: p.danger.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          'Скрутка: −${PrePurchaseReport.formatNum(rep.mileageDiscrepancyKm)} км',
-                          style: TextStyle(
-                            color: p.danger,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                ...rep.mileageTable.entries.map((entry) {
-                  final maxKm = rep.mileageTable.values.reduce((a, b) => a > b ? a : b);
-                  final suspicious = (maxKm - entry.value) > 2000;
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(entry.key, style: const TextStyle(fontSize: 14)),
-                        ),
-                        Text(
-                          '${PrePurchaseReport.formatNum(entry.value)} км',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: suspicious ? p.danger : p.ok,
-                          ),
-                        ),
-                        if (suspicious) ...[
-                          const SizedBox(width: 6),
-                          Icon(Icons.error, size: 16, color: p.danger),
-                        ],
-                      ],
+                const SizedBox(height: 10),
+                Text(
+                  rep.headline,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  rep.recommendation,
+                  style: TextStyle(fontSize: 13.5, height: 1.4, color: p.textMuted),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _generatingPdf ? null : () => _downloadPdf(snap, rep),
+                        icon: _generatingPdf
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                        label: const Text('Скачать PDF'),
+                      ),
                     ),
-                  );
-                }),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final text = rep.buildShareableText(
+                            snap,
+                            selectedExtras: _selectedExtras,
+                          );
+                          await Clipboard.setData(ClipboardData(text: text));
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Отчёт скопирован')),
+                          );
+                        },
+                        icon: const Icon(Icons.ios_share, size: 18),
+                        label: const Text('Текст'),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 16),
 
+        // --- Сверка пробега ---
+        AppleSectionHeader(
+          title: 'Пробег по блокам',
+          trailing: rep.mileageDiscrepancyKm > 2000
+              ? AppleStatusPill(
+                  label: '−${PrePurchaseReport.formatNum(rep.mileageDiscrepancyKm)} км',
+                  color: p.danger,
+                )
+              : AppleStatusPill(label: 'Совпадает', color: p.ok),
+        ),
+        AppleGroupedCard(
+          children: rep.mileageTable.entries.map((entry) {
+            final maxKm = rep.mileageTable.values.reduce((a, b) => a > b ? a : b);
+            final suspicious = (maxKm - entry.value) > 2000;
+            return ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              title: Text(entry.key, style: const TextStyle(fontSize: 14.5)),
+              trailing: Text(
+                '${PrePurchaseReport.formatNum(entry.value)} км',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: suspicious ? p.danger : p.textPrimary,
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+
+        // --- Ключевые проверки (коротко, детали по нажатию!) ---
+        const AppleSectionHeader(title: 'Проверки'),
+        AppleGroupedCard(
+          children: rep.checks.map((c) {
+            final color = switch (c.status) {
+              CheckStatus.ok => p.ok,
+              CheckStatus.warning => p.warning,
+              CheckStatus.critical => p.danger,
+            };
+            return ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              leading: Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              title: Text(c.title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    c.valueText,
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right, size: 18, color: p.textFaint),
+                ],
+              ),
+              onTap: () => _showCheckDetails(c),
+            );
+          }).toList(),
+        ),
+
+        // --- Калькулятор торга ---
+        AppleSectionHeader(
+          title: 'Калькулятор торга',
+          trailing: extraSum > 0
+              ? AppleStatusPill(label: '+${PrePurchaseReport.formatNum(extraSum)} ₽', color: p.warning)
+              : null,
+        ),
         Card(
           child: ExpansionTile(
-            leading: Icon(Icons.calculate_outlined, color: p.warning),
-            title: const Text(
-              'Калькулятор торга (отметьте дефекты при осмотре)',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-            ),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            title: const Text('Добавить дефекты осмотра', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
             subtitle: Text(
-              extraSum == 0
-                  ? 'Добавьте замечания по кузову/резине — они попадут в PDF-отчёт'
-                  : 'Добавлено к торгу: +${PrePurchaseReport.formatNum(extraSum)} ₽ (${_selectedExtras.length} п.)',
+              extraSum == 0 ? 'Резина, тормоза, кузов, ТО' : 'Выбрано пунктов: ${_selectedExtras.length}',
               style: TextStyle(fontSize: 12.5, color: p.textMuted),
             ),
             children: PrePurchaseReport.standardExtras.map((extra) {
               final checked = _selectedExtraIds.contains(extra.id);
               return CheckboxListTile(
+                dense: true,
                 value: checked,
                 onChanged: (val) {
                   setState(() {
@@ -292,57 +290,12 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                 title: Text(extra.title, style: const TextStyle(fontSize: 13.5)),
                 secondary: Text(
                   '+${PrePurchaseReport.formatNum(extra.costRub)} ₽',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    color: p.warning,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: p.textMuted),
                 ),
               );
             }).toList(),
           ),
         ),
-        const SizedBox(height: 16),
-
-        const Text(
-          'Детальный чек-лист VAG',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        ...rep.checks.map((c) {
-          final (color, icon) = switch (c.status) {
-            CheckStatus.ok => (p.ok, Icons.check_circle_outline),
-            CheckStatus.warning => (p.warning, Icons.warning_amber_rounded),
-            CheckStatus.critical => (p.danger, Icons.cancel_outlined),
-          };
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              leading: Icon(icon, color: color, size: 28),
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      c.title,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
-                    ),
-                  ),
-                  Text(
-                    c.valueText,
-                    style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                ],
-              ),
-              subtitle: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  c.details,
-                  style: TextStyle(fontSize: 13, color: p.textMuted),
-                ),
-              ),
-            ),
-          );
-        }),
       ],
     );
   }

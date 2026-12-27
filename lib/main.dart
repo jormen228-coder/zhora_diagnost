@@ -25,7 +25,7 @@ class _ZhoraDiagnostAppState extends State<ZhoraDiagnostApp> {
   @override
   void initState() {
     super.initState();
-    _themeMode = widget.initialThemeMode ?? ThemeMode.dark;
+    _themeMode = widget.initialThemeMode ?? ThemeMode.light;
     if (widget.initialThemeMode == null) {
       AppThemeConfig.loadSavedMode().then((saved) {
         if (mounted && saved != _themeMode) {
@@ -44,7 +44,7 @@ class _ZhoraDiagnostAppState extends State<ZhoraDiagnostApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Жора Диагност — VAG',
+      title: 'Жора Диагност',
       debugShowCheckedModeBanner: false,
       theme: AppThemeConfig.buildLightTheme(),
       darkTheme: AppThemeConfig.buildDarkTheme(),
@@ -60,7 +60,6 @@ class _ZhoraDiagnostAppState extends State<ZhoraDiagnostApp> {
 }
 
 /// Проверяет секретный параметр `?key=...` при открытии по внешней веб-ссылке.
-/// На localhost и в нативных сборках (Android/iOS/Windows) пропускает сразу.
 class _LinkAccessGate extends StatefulWidget {
   const _LinkAccessGate({required this.child});
 
@@ -111,11 +110,11 @@ class _LinkAccessGateState extends State<_LinkAccessGate> {
     return Scaffold(
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
+          constraints: const BoxConstraints(maxWidth: 360),
           child: Card(
             margin: const EdgeInsets.all(24),
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(28),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -123,32 +122,39 @@ class _LinkAccessGateState extends State<_LinkAccessGate> {
                     borderRadius: BorderRadius.circular(18),
                     child: Image.asset(
                       'assets/images/app_icon.png',
-                      width: 68,
-                      height: 68,
-                      errorBuilder: (_, _, _) => Icon(Icons.lock_outline, size: 42, color: p.accent),
+                      width: 64,
+                      height: 64,
+                      errorBuilder: (_, _, _) => Icon(Icons.lock_outline, size: 40, color: p.accent),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Закрытый предпросмотр — Жора Диагност',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Доступ открыт только по персональной ссылке. '
-                    'Если ссылка обрезалась, введите ключ доступа:',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: p.textMuted),
-                  ),
                   const SizedBox(height: 16),
+                  Text(
+                    'Жора Диагност',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.4,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Введите ключ доступа',
+                    style: TextStyle(fontSize: 14, color: p.textMuted),
+                  ),
+                  const SizedBox(height: 20),
                   TextField(
                     controller: _controller,
                     obscureText: true,
                     decoration: InputDecoration(
-                      labelText: 'Ключ доступа',
+                      hintText: 'Ключ',
                       errorText: _error,
-                      border: const OutlineInputBorder(),
+                      filled: true,
+                      fillColor: p.bg,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
                     ),
                     onSubmitted: (_) => _tryUnlock(),
                   ),
@@ -157,7 +163,7 @@ class _LinkAccessGateState extends State<_LinkAccessGate> {
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: _tryUnlock,
-                      child: const Text('Открыть приложение'),
+                      child: const Text('Войти'),
                     ),
                   ),
                 ],
@@ -176,9 +182,7 @@ class _LinkAccessGateState extends State<_LinkAccessGate> {
         _error = null;
       });
     } else {
-      setState(() {
-        _error = 'Неверный ключ доступа';
-      });
+      setState(() => _error = 'Неверный ключ');
     }
   }
 }
