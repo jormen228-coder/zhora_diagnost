@@ -1,21 +1,37 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zhora_diagnost/main.dart';
+import 'package:zhora_diagnost/models/vehicle_snapshot.dart';
 import 'package:zhora_diagnost/protocol/elm327_adapter.dart';
+import 'package:zhora_diagnost/protocol/vag_dtc_dictionary.dart';
 import 'package:zhora_diagnost/protocol/vag_uds_client.dart';
 import 'package:zhora_diagnost/services/coding_time_machine.dart';
+import 'package:zhora_diagnost/services/garage_repository.dart';
+import 'package:zhora_diagnost/services/live_data_service.dart';
+import 'package:zhora_diagnost/services/pdf_report_generator.dart';
 import 'package:zhora_diagnost/services/pre_purchase_inspector.dart';
 import 'package:zhora_diagnost/services/root_cause_analyzer.dart';
 import 'package:zhora_diagnost/transport/mock_vag_transport.dart';
-import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('UDS Auto-Scan + Автоподборщик выявляет скрутку и свежий сброс на Tiguan', () async {
+  test('База VAG DTC содержит 150+ кодов и корректно декодирует P/C/B/U', () {
+    expect(VagDtcDictionary.totalEntries, greaterThanOrEqualTo(150));
+    expect(VagDtcDictionary.decodeStandardCode(0x00, 0x16), 'P0016');
+    expect(VagDtcDictionary.decodeStandardCode(0x51, 0x12), 'C1112');
+    expect(VagDtcDictionary.decodeStandardCode(0x90, 0xCD), 'B10CD');
+    expect(VagDtcDictionary.decodeStandardCode(0xD1, 0x13), 'U1113');
+  });
+
+  test('Tiguan 2.0 TSI: 10 блоков, скрутка пробега и свежий сброс (красный вердикт)', () async {
     final transport = MockVagTransport(scenario: MockVagScenario.rolledBackTiguan);
     final client = VagUdsClient(Elm327Adapter(transport));
 
     final snapshot = await client.runAutoScan(vehicleLabel: transport.scenario.title);
 
     expect(snapshot.vin, MockVagScenario.rolledBackTiguan.vin);
-    expect(snapshot.modules.length, 6);
+    expect(snapshot.modules.length, 10);
     expect(snapshot.allDtcs.length, greaterThanOrEqualTo(5));
 
     final report = PrePurchaseInspector().evaluate(snapshot);
@@ -24,20 +40,20 @@ void main() {
     expect(snapshot.metrics.distanceSinceClearKm, 4);
   });
 
-  test('Детектор первопричины объединяет 5 ошибок Octavia в один кластер АКБ', () async {
+  test('Octavia A7: Детектор первопричины объединяет 6 ошибок в один кластер АКБ', () async {
     final transport = MockVagTransport(scenario: MockVagScenario.weakBatteryOctavia);
     final client = VagUdsClient(Elm327Adapter(transport));
 
     final snapshot = await client.runAutoScan(vehicleLabel: transport.scenario.title);
-    expect(snapshot.allDtcs.length, 5);
+    expect(snapshot.allDtcs.length, 6);
 
     final clusters = RootCauseAnalyzer().analyze(snapshot);
     expect(clusters.length, 1);
     expect(clusters.first.id, 'voltage_cascade');
-    expect(clusters.first.consequenceDtcs.length, 4);
+    expect(clusters.first.consequenceDtcs.length, 5);
   });
 
-  test('Автоподборщик выдаёт зелёный вердикт для чистой Audi A4', () async {
+  test('Audi A4 B9: чистая диагностика и зелёный вердикт', () async {
     final transport = MockVagTransport(scenario: MockVagScenario.cleanAudiA4);
     final client = VagUdsClient(Elm327Adapter(transport));
 
@@ -49,40 +65,179 @@ void main() {
     expect(report.estimatedInvestmentRub, 0);
   });
 
-  test('Time Machine меняет бит через UDS 2E 06 00, находит diff и откатывает', () async {
+  test('Passat B8 2.0 TDI: распознаёт забитый DPF (46.8 г) и отказ Haldex C1112', () async {
+    final transport = MockVagTransport(scenario: MockVagScenario.passatDieselDpf);
+    final client = VagUdsClient(Elm327Adapter(transport));
+
+    final snapshot = await client.runAutoScan(vehicleLabel: transport.scenario.title);
+    expect(snapshot.metrics.dpfSootMassG, closeTo(46.8, 0.1));
+
+    final clusters = RootCauseAnalyzer().analyze(snapshot);
+    final ids = clusters.map((c) => c.id).toSet();
+    expect(ids, containsAll(['tdi_dpf_egr', 'haldex_pump']));
+
+    final report = PrePurchaseInspector().evaluate(snapshot);
+    expect(report.verdict, BuyerVerdictLevel.red);
+  });
+
+  test('Golf 7 GTI: находит недодув P0299 и фиксирует разницу наддува в Live Data', () async {
+    final transport = MockVagTransport(scenario: MockVagScenario.golfGtiBoostLeak);
+    final client = VagUdsClient(Elm327Adapter(transport));
+
+    final snapshot = await client.runAutoScan(vehicleLabel: transport.scenario.title);
+    final clusters = RootCauseAnalyzer().analyze(snapshot);
+    expect(clusters.any((c) => c.id == 'turbo_boost'), isTrue);
+
+    // Делаем несколько живых кадров телеметрии
+    var maxGap = 0.0;
+    for (var i = 0; i < 6; i++) {
+      final f = await client.readLiveTelemetryFrame();
+      final gap = f.targetBoostBar - f.actualBoostBar;
+      if (gap > maxGap) maxGap = gap;
+    }
+    expect(maxGap, greaterThan(0.2));
+  });
+
+  test('Skoda Rapid 1.6 MPI: разделяет пропуски 3-го цилиндра, подсос ВКГ и датчик ABS', () async {
+    final transport = MockVagTransport(scenario: MockVagScenario.rapidMisfirePcv);
+    final client = VagUdsClient(Elm327Adapter(transport));
+
+    final snapshot = await client.runAutoScan(vehicleLabel: transport.scenario.title);
+    final clusters = RootCauseAnalyzer().analyze(snapshot);
+    final ids = clusters.map((c) => c.id).toSet();
+
+    expect(ids, containsAll(['cylinder_misfire', 'pcv_air_leak', 'abs_wheel_sensor']));
+    final misfire = clusters.firstWhere((c) => c.id == 'cylinder_misfire');
+    expect(misfire.title, contains('№3'));
+  });
+
+  test('LiveDataService формирует корректный CSV-лог заезда', () async {
+    final service = LiveDataService();
+    final csvEmpty = service.exportCsv(vehicleLabel: 'VW Golf GTI', vin: 'WVW123');
+    expect(csvEmpty, contains('TargetBoost_bar,ActualBoost_bar'));
+    expect(csvEmpty, contains('Жора Диагност'));
+  });
+
+  test('VehicleSnapshot корректно сериализуется в JSON и восстанавливается обратно', () async {
+    final transport = MockVagTransport(scenario: MockVagScenario.passatDieselDpf);
+    final client = VagUdsClient(Elm327Adapter(transport));
+    final original = await client.runAutoScan(vehicleLabel: transport.scenario.title, note: 'Тест JSON');
+
+    final encoded = jsonEncode(original.toJson());
+    final restored = VehicleSnapshot.fromJson(jsonDecode(encoded) as Map<String, dynamic>);
+
+    expect(restored.vin, original.vin);
+    expect(restored.modules.length, original.modules.length);
+    expect(restored.allDtcs.length, original.allDtcs.length);
+    expect(restored.metrics.dpfSootMassG, original.metrics.dpfSootMassG);
+    expect(restored.codingsByModule['09'], original.codingsByModule['09']);
+  });
+
+  test('GarageRepository создаёт карточку авто и обновляет интервал масла при добавлении ТО', () async {
+    final garage = GarageRepository();
+    final car = garage.ensureVehicle(
+      vin: 'TESTVIN1234567890',
+      defaultName: 'VW Tiguan 2.0 TSI',
+      currentMileageKm: 120000,
+    );
+    expect(car.serviceLogs, isNotEmpty);
+
+    await garage.addServiceLog(
+      car.vin,
+      ServiceLogEntry(
+        id: 'to_1',
+        date: DateTime.now(),
+        mileageKm: 120000,
+        title: 'Свежее масло ДВС',
+        costRub: 10500,
+      ),
+      isEngineOil: true,
+    );
+
+    final updated = garage.ensureVehicle(
+      vin: car.vin,
+      defaultName: car.name,
+      currentMileageKm: 120000,
+    );
+    expect(updated.lastOilChangeKm, 120000);
+    expect(updated.serviceLogs.length, 2);
+  });
+
+  test('Long Coding Helper + Time Machine работает с блоком 09 BCM (20 функций)', () async {
+    expect(CodingTimeMachine.allFeatures.length, greaterThanOrEqualTo(20));
+
     final transport = MockVagTransport(scenario: MockVagScenario.cleanAudiA4);
     final client = VagUdsClient(Elm327Adapter(transport));
     final tm = CodingTimeMachine();
 
     final before = await client.runAutoScan(vehicleLabel: transport.scenario.title);
-    final originalHex = before.codingsByModule['17']!;
-    final feature = CodingTimeMachine.popularClusterFeatures.first;
-    final initialState = tm.isBitEnabled(originalHex, feature.byteIndex, feature.bitIndex);
+    final originalBcm = before.codingsByModule['09']!;
+    final feature = CodingTimeMachine.featuresForEcu('09').first;
+    final initBit = tm.isBitEnabled(originalBcm, feature.byteIndex, feature.bitIndex);
 
-    final modifiedHex = tm.setBit(originalHex, feature.byteIndex, feature.bitIndex, !initialState);
-    expect(tm.diff(originalHex, modifiedHex).length, 1);
+    final modified = tm.setBit(originalBcm, feature.byteIndex, feature.bitIndex, !initBit);
+    expect(tm.diff(originalBcm, modified).length, 1);
 
-    final written = await client.writeLongCoding(ecuAddress: '17', codingHex: modifiedHex);
-    expect(written, isTrue);
-
+    expect(await client.writeLongCoding(ecuAddress: '09', codingHex: modified), isTrue);
     final afterEdit = await client.runAutoScan(vehicleLabel: transport.scenario.title);
-    expect(afterEdit.codingsByModule['17'], modifiedHex);
+    expect(afterEdit.codingsByModule['09'], modified);
 
-    // Откат на заводскую версию
-    final rolledBack = await client.writeLongCoding(ecuAddress: '17', codingHex: originalHex);
-    expect(rolledBack, isTrue);
-
+    expect(await client.writeLongCoding(ecuAddress: '09', codingHex: originalBcm), isTrue);
     final afterRollback = await client.runAutoScan(vehicleLabel: transport.scenario.title);
-    expect(afterRollback.codingsByModule['17'], originalHex);
+    expect(afterRollback.codingsByModule['09'], originalBcm);
   });
 
-  testWidgets('ZhoraDiagnostApp рендерится и запускает стартовый экран', (tester) async {
+  test('PdfReportGenerator генерирует валидный PDF-файл с кириллицей и калькулятором торга', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final transport = MockVagTransport(scenario: MockVagScenario.rolledBackTiguan);
+    final client = VagUdsClient(Elm327Adapter(transport));
+    final snapshot = await client.runAutoScan(vehicleLabel: transport.scenario.title);
+    final report = PrePurchaseInspector().evaluate(snapshot);
+
+    final pdfBytes = await PdfReportGenerator().buildBuyerReportPdf(
+      snapshot: snapshot,
+      report: report,
+      selectedExtras: [PrePurchaseReport.standardExtras.first],
+    );
+
+    expect(pdfBytes.length, greaterThan(10000));
+    // Заголовок любого валидного PDF начинается с %PDF-
+    expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
+  });
+
+  testWidgets('ZhoraDiagnostApp рендерит все 6 разделов, 2D-схему и переключает вкладки', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const ZhoraDiagnostApp());
     expect(find.text('Жора Диагност'), findsOneWidget);
-    expect(find.text('Скан и причины'), findsOneWidget);
+    expect(find.text('Скан'), findsOneWidget);
+    expect(find.text('Датчики'), findsOneWidget);
     expect(find.text('Подборщик'), findsOneWidget);
     expect(find.text('Здоровье'), findsOneWidget);
-    expect(find.text('Time Machine'), findsOneWidget);
+    expect(find.text('Кодировки'), findsOneWidget);
+    expect(find.text('Гараж'), findsOneWidget);
+
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+    expect(find.textContaining('Интерактивная схема блоков VAG'), findsOneWidget);
+
+    // Проверяем рендер всех остальных вкладок без исключений
+    await tester.tap(find.text('Датчики'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('Живые датчики VAG'), findsOneWidget);
+
+    await tester.tap(find.text('Подборщик'));
+    await tester.pumpAndSettle();
+    expect(find.text('Скачать PDF'), findsOneWidget);
+
+    await tester.tap(find.text('Здоровье'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Дневник здоровья VAG'), findsOneWidget);
+
+    await tester.tap(find.text('Кодировки'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Time Machine'), findsOneWidget);
+
+    await tester.tap(find.text('Гараж'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Напоминания о регламентном ТО'), findsOneWidget);
   });
 }

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/vehicle_snapshot.dart';
 import '../../services/coding_time_machine.dart';
 
-class TimeMachineTab extends StatelessWidget {
+class TimeMachineTab extends StatefulWidget {
   const TimeMachineTab({
     super.key,
     required this.snapshot,
@@ -17,29 +17,71 @@ class TimeMachineTab extends StatelessWidget {
   final List<VehicleSnapshot> history;
   final CodingTimeMachine timeMachine;
   final bool isBusy;
-  final Future<void> Function({required String newCodingHex, required String note})
-      onApplyCoding;
+  final Future<void> Function({
+    required String ecuAddress,
+    required String newCodingHex,
+    required String note,
+  }) onApplyCoding;
+
+  @override
+  State<TimeMachineTab> createState() => _TimeMachineTabState();
+}
+
+class _TimeMachineTabState extends State<TimeMachineTab> {
+  static const List<(String, String)> _codingEcus = [
+    ('17', '17 Приборка'),
+    ('09', '09 BCM Свет'),
+    ('08', '08 Климат'),
+    ('44', '44 Рейка'),
+  ];
+
+  String _selectedEcu = '17';
+  int _selectedByte = 1;
+  bool _showByteHelper = false;
 
   @override
   Widget build(BuildContext context) {
-    final snap = snapshot;
+    final snap = widget.snapshot;
     if (snap == null) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final currentCoding = snap.codingsByModule['17'] ?? '';
-    // Базовая (первая сохранённая) заводская кодировка блока 17
-    final baselineSnap = history.firstWhere(
-      (s) => s.codingsByModule.containsKey('17'),
+    final currentCoding = snap.codingsByModule[_selectedEcu] ?? '';
+    final bytes = CodingTimeMachine.hexToBytes(currentCoding);
+    final safeByteIndex = bytes.isEmpty ? 0 : _selectedByte.clamp(0, bytes.length - 1);
+
+    final baselineSnap = widget.history.firstWhere(
+      (s) => s.codingsByModule.containsKey(_selectedEcu),
       orElse: () => snap,
     );
-    final baselineCoding = baselineSnap.codingsByModule['17'] ?? currentCoding;
-    final diffsFromBaseline = timeMachine.diff(baselineCoding, currentCoding);
+    final baselineCoding = baselineSnap.codingsByModule[_selectedEcu] ?? currentCoding;
+    final diffsFromBaseline = widget.timeMachine.diff(baselineCoding, currentCoding);
+    final features = CodingTimeMachine.featuresForEcu(_selectedEcu);
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // --- Заголовок и статус бэкапа ---
+        // --- Выбор блока VAG для кодирования ---
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _codingEcus.map((pair) {
+            final selected = _selectedEcu == pair.$1;
+            return ChoiceChip(
+              label: Text(pair.$2),
+              selected: selected,
+              onSelected: (_) {
+                setState(() {
+                  _selectedEcu = pair.$1;
+                  _selectedByte = 0;
+                });
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 14),
+
+        // --- Статус бэкапа и строка Long Coding ---
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -50,16 +92,16 @@ class TimeMachineTab extends StatelessWidget {
                   children: [
                     const Icon(Icons.history_edu, color: Color(0xFF38BDF8), size: 26),
                     const SizedBox(width: 10),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Time Machine — Блок 17 (Приборка)',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            'Time Machine — Блок $_selectedEcu',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                           ),
-                          Text(
-                            'Заводской бэкап сохранён автоматически. Любое изменение можно откатить за 1 клик.',
+                          const Text(
+                            'Заводской бэкап сохранён. Любую правку можно откатить в 1 клик.',
                             style: TextStyle(fontSize: 12.5, color: Colors.white60),
                           ),
                         ],
@@ -67,11 +109,12 @@ class TimeMachineTab extends StatelessWidget {
                     ),
                     if (diffsFromBaseline.isNotEmpty)
                       FilledButton.icon(
-                        onPressed: isBusy
+                        onPressed: widget.isBusy
                             ? null
-                            : () => onApplyCoding(
+                            : () => widget.onApplyCoding(
+                                  ecuAddress: _selectedEcu,
                                   newCodingHex: baselineCoding,
-                                  note: 'Откат Time Machine к заводской кодировке',
+                                  note: 'Откат блока $_selectedEcu к заводской кодировке',
                                 ),
                         icon: const Icon(Icons.restore, size: 18),
                         label: const Text('Откатить на завод'),
@@ -79,9 +122,20 @@ class TimeMachineTab extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'Текущая строка Long Coding (DID 0x0600):',
-                  style: TextStyle(fontSize: 12, color: Colors.white54),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Long Coding (DID 0x0600):',
+                        style: TextStyle(fontSize: 12, color: Colors.white54),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => setState(() => _showByteHelper = !_showByteHelper),
+                      icon: Icon(_showByteHelper ? Icons.visibility_off : Icons.developer_board, size: 16),
+                      label: Text(_showByteHelper ? 'Скрыть Byte/Bit Helper' : 'Long Coding Helper (Байт/Бит)'),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Container(
@@ -92,7 +146,7 @@ class TimeMachineTab extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    CodingTimeMachine.formatHex(currentCoding),
+                    currentCoding.isEmpty ? 'Нет данных' : CodingTimeMachine.formatHex(currentCoding),
                     style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 13,
@@ -108,11 +162,8 @@ class TimeMachineTab extends StatelessWidget {
                     children: diffsFromBaseline
                         .map(
                           (d) => Chip(
-                            backgroundColor:
-                                const Color(0xFFFBBF24).withValues(alpha: 0.16),
-                            side: BorderSide(
-                              color: const Color(0xFFFBBF24).withValues(alpha: 0.5),
-                            ),
+                            backgroundColor: const Color(0xFFFBBF24).withValues(alpha: 0.16),
+                            side: BorderSide(color: const Color(0xFFFBBF24).withValues(alpha: 0.5)),
                             label: Text(
                               'Байт ${d.byteIndex}: ${d.oldByteHex} → ${d.newByteHex}',
                               style: const TextStyle(
@@ -130,16 +181,123 @@ class TimeMachineTab extends StatelessWidget {
             ),
           ),
         ),
+
+        // --- Интерактивный Long Coding Helper (как в Васе Диагносте!) ---
+        if (_showByteHelper && bytes.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: const Color(0xFF38BDF8).withValues(alpha: 0.5)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Long Coding Helper (экспертный редактор байтов и битов)',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: List.generate(bytes.length, (idx) {
+                      final active = idx == safeByteIndex;
+                      final hex = bytes[idx].toRadixString(16).toUpperCase().padLeft(2, '0');
+                      return InkWell(
+                        onTap: () => setState(() => _selectedByte = idx),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          width: 48,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? const Color(0xFF38BDF8).withValues(alpha: 0.25)
+                                : Colors.black26,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: active ? const Color(0xFF38BDF8) : Colors.white24,
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              Text('B$idx', style: const TextStyle(fontSize: 9.5, color: Colors.white54)),
+                              Text(
+                                hex,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Байт $safeByteIndex (0x${bytes[safeByteIndex].toRadixString(16).toUpperCase().padLeft(2, '0')} = '
+                    '${bytes[safeByteIndex].toRadixString(2).padLeft(8, '0')})',
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF38BDF8),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ...List.generate(8, (bit) {
+                    final isOn = widget.timeMachine.isBitEnabled(currentCoding, safeByteIndex, bit);
+                    final known = CodingTimeMachine.describeBit(_selectedEcu, safeByteIndex, bit);
+                    return CheckboxListTile(
+                      dense: true,
+                      value: isOn,
+                      onChanged: widget.isBusy
+                          ? null
+                          : (val) {
+                              final updated = widget.timeMachine.setBit(
+                                currentCoding,
+                                safeByteIndex,
+                                bit,
+                                val ?? false,
+                              );
+                              widget.onApplyCoding(
+                                ecuAddress: _selectedEcu,
+                                newCodingHex: updated,
+                                note: 'Helper Блок $_selectedEcu: Байт $safeByteIndex Бит $bit = ${val == true ? 1 : 0}',
+                              );
+                            },
+                      title: Text(
+                        known != null
+                            ? 'Бит $bit — ${known.title}'
+                            : 'Бит $bit (заводской флаг)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: known != null ? Colors.white : Colors.white60,
+                          fontWeight: known != null ? FontWeight.w600 : FontWeight.normal,
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+        ],
+
         const SizedBox(height: 16),
 
         // --- Безопасная активация скрытых функций VAG ---
-        const Text(
-          'Безопасное кодирование (1 клик, с автобэкапом)',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        Text(
+          'Скрытые функции блока $_selectedEcu (${features.length} шт.)',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
-        ...CodingTimeMachine.popularClusterFeatures.map((feature) {
-          final enabled = timeMachine.isBitEnabled(
+        ...features.map((feature) {
+          final enabled = widget.timeMachine.isBitEnabled(
             currentCoding,
             feature.byteIndex,
             feature.bitIndex,
@@ -148,16 +306,17 @@ class TimeMachineTab extends StatelessWidget {
             margin: const EdgeInsets.only(bottom: 10),
             child: SwitchListTile(
               value: enabled,
-              onChanged: isBusy || currentCoding.isEmpty
+              onChanged: widget.isBusy || currentCoding.isEmpty
                   ? null
                   : (val) {
-                      final updated = timeMachine.setBit(
+                      final updated = widget.timeMachine.setBit(
                         currentCoding,
                         feature.byteIndex,
                         feature.bitIndex,
                         val,
                       );
-                      onApplyCoding(
+                      widget.onApplyCoding(
+                        ecuAddress: _selectedEcu,
                         newCodingHex: updated,
                         note: '${val ? "Включено" : "Выключено"}: ${feature.title}',
                       );
@@ -167,7 +326,7 @@ class TimeMachineTab extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
               ),
               subtitle: Text(
-                feature.description,
+                '${feature.description} (Байт ${feature.byteIndex}, Бит ${feature.bitIndex})',
                 style: const TextStyle(fontSize: 12.5, color: Colors.white60),
               ),
             ),
@@ -181,10 +340,10 @@ class TimeMachineTab extends StatelessWidget {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
-        ...history.reversed.where((s) => s.codingsByModule.containsKey('17')).map((s) {
-          final coding = s.codingsByModule['17']!;
+        ...widget.history.reversed.where((s) => s.codingsByModule.containsKey(_selectedEcu)).map((s) {
+          final coding = s.codingsByModule[_selectedEcu]!;
           final isCurrent = coding == currentCoding;
-          final diffs = timeMachine.diff(currentCoding, coding);
+          final diffs = widget.timeMachine.diff(currentCoding, coding);
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
@@ -204,9 +363,10 @@ class TimeMachineTab extends StatelessWidget {
               trailing: isCurrent
                   ? const Chip(label: Text('Активна', style: TextStyle(fontSize: 11)))
                   : OutlinedButton(
-                      onPressed: isBusy
+                      onPressed: widget.isBusy
                           ? null
-                          : () => onApplyCoding(
+                          : () => widget.onApplyCoding(
+                                ecuAddress: _selectedEcu,
                                 newCodingHex: coding,
                                 note: 'Откат к версии: ${s.note ?? s.id}',
                               ),

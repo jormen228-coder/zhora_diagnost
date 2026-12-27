@@ -21,6 +21,19 @@ class BuyerCheckItem {
   final int estimatedCostRub;
 }
 
+/// Позиция для интерактивного «Калькулятора торга» (кузов/расходники/ТО).
+class BargainExtraItem {
+  const BargainExtraItem({
+    required this.id,
+    required this.title,
+    required this.costRub,
+  });
+
+  final String id;
+  final String title;
+  final int costRub;
+}
+
 class PrePurchaseReport {
   const PrePurchaseReport({
     required this.verdict,
@@ -40,22 +53,43 @@ class PrePurchaseReport {
   final Map<String, int> mileageTable;
   final int mileageDiscrepancyKm;
 
-  /// Генерирует аккуратный текстовый отчёт для отправки в Telegram/WhatsApp или сохранения.
-  String buildShareableText(VehicleSnapshot snapshot) {
+  /// Стандартные доп. пункты визуального осмотра для Калькулятора торга.
+  static const List<BargainExtraItem> standardExtras = [
+    BargainExtraItem(id: 'tires', title: 'Изношенная резина (комплект)', costRub: 35000),
+    BargainExtraItem(id: 'brakes', title: 'Тормозные диски + колодки в круг', costRub: 28000),
+    BargainExtraItem(id: 'paint', title: 'Вторичные окрасы / косметика по кузову', costRub: 25000),
+    BargainExtraItem(id: 'windshield', title: 'Трещина на лобовом стекле (с обогревом)', costRub: 22000),
+    BargainExtraItem(id: 'service_to', title: 'Большое ТО после покупки (масла + фильтры + свечи)', costRub: 18000),
+    BargainExtraItem(id: 'suspension', title: 'Стуки подвески / сайлентблоки / стойки', costRub: 30000),
+  ];
+
+  /// Генерирует аккуратный текстовый отчёт для отправки в Telegram/WhatsApp.
+  String buildShareableText(
+    VehicleSnapshot snapshot, {
+    List<BargainExtraItem> selectedExtras = const [],
+  }) {
+    final extraSum = selectedExtras.fold<int>(0, (sum, e) => sum + e.costRub);
+    final grandTotal = estimatedInvestmentRub + extraSum;
+
     final buf = StringBuffer()
       ..writeln('=== ОТЧЁТ АВТОПОДБОРЩИКА «Жора Диагност» (VAG) ===')
       ..writeln('Авто: ${snapshot.vehicleLabel}')
       ..writeln('VIN: ${snapshot.vin}')
       ..writeln('Дата: ${snapshot.timestamp.toLocal().toString().substring(0, 16)}')
       ..writeln('Вердикт: $headline')
-      ..writeln('Оценка ближайших вложений: ~${_fmtRub(estimatedInvestmentRub)} ₽')
+      ..writeln('Оценка вложений по диагностике: ~${formatNum(estimatedInvestmentRub)} ₽');
+    if (extraSum > 0) {
+      buf.writeln('Доп. осмотр (кузов/расходники): ~${formatNum(extraSum)} ₽');
+      buf.writeln('ИТОГО ОБОСНОВАННЫЙ ТОРГ: ~${formatNum(grandTotal)} ₽');
+    }
+    buf
       ..writeln('')
       ..writeln('--- Сверка пробега по блокам ---');
     mileageTable.forEach((module, km) {
-      buf.writeln('• $module: ${_fmtNum(km)} км');
+      buf.writeln('• $module: ${formatNum(km)} км');
     });
     if (mileageDiscrepancyKm > 2000) {
-      buf.writeln('! ОБНАРУЖЕНО РАСХОЖДЕНИЕ: ${_fmtNum(mileageDiscrepancyKm)} км (признак скрутки)');
+      buf.writeln('! ОБНАРУЖЕНО РАСХОЖДЕНИЕ: ${formatNum(mileageDiscrepancyKm)} км (признак скрутки)');
     }
     buf
       ..writeln('')
@@ -68,15 +102,21 @@ class PrePurchaseReport {
       };
       buf.writeln('$mark ${c.title}: ${c.valueText} — ${c.details}');
     }
+    if (selectedExtras.isNotEmpty) {
+      buf
+        ..writeln('')
+        ..writeln('--- Замечания при визуальном осмотре ---');
+      for (final e in selectedExtras) {
+        buf.writeln('• ${e.title}: ${formatNum(e.costRub)} ₽');
+      }
+    }
     buf
       ..writeln('')
       ..writeln('Рекомендация: $recommendation');
     return buf.toString();
   }
 
-  static String _fmtRub(int n) => _fmtNum(n);
-
-  static String _fmtNum(int n) {
+  static String formatNum(int n) {
     final s = n.toString();
     final out = StringBuffer();
     for (var i = 0; i < s.length; i++) {
@@ -110,7 +150,7 @@ class PrePurchaseInspector {
       checks.add(
         BuyerCheckItem(
           title: 'Сверка пробега по блокам',
-          valueText: 'Расхождение ${PrePurchaseReport._fmtNum(discrepancyKm)} км!',
+          valueText: 'Расхождение ${PrePurchaseReport.formatNum(discrepancyKm)} км!',
           details:
               'На приборной панели указан заниженный пробег по сравнению с ДВС/DSG/ABS. '
               'Высокая вероятность скрутки одометра.',
@@ -156,7 +196,7 @@ class PrePurchaseInspector {
       checks.add(
         BuyerCheckItem(
           title: 'Давность сброса ошибок',
-          valueText: '${PrePurchaseReport._fmtNum(distClear)} км назад',
+          valueText: '${PrePurchaseReport.formatNum(distClear)} км назад',
           details: 'Ошибки перед продажей не затирались — данные диагностики честные.',
           status: CheckStatus.ok,
         ),
@@ -244,18 +284,65 @@ class PrePurchaseInspector {
       );
     }
 
-    // 5. Критические ошибки в блоках и напряжение АКБ
+    // 5. Сажевый фильтр DPF (если дизельный TDI)
+    final dpfSoot = snapshot.metrics.dpfSootMassG;
+    if (dpfSoot != null) {
+      if (dpfSoot >= 40.0) {
+        redFlags++;
+        totalCostRub += 35000;
+        checks.add(
+          BuyerCheckItem(
+            title: 'Сажевый фильтр DPF (TDI)',
+            valueText: '${dpfSoot.toStringAsFixed(1)} г сажи',
+            details: 'Критическое переполнение (> 40 г). Требуется мойка/ремонт DPF и проверка EGR.',
+            status: CheckStatus.critical,
+            estimatedCostRub: 35000,
+          ),
+        );
+      } else if (dpfSoot >= 25.0) {
+        yellowFlags++;
+        totalCostRub += 12000;
+        checks.add(
+          BuyerCheckItem(
+            title: 'Сажевый фильтр DPF (TDI)',
+            valueText: '${dpfSoot.toStringAsFixed(1)} г сажи',
+            details: 'Повышенная заполненность. Желательна трассовая регенерация и диагностика G450.',
+            status: CheckStatus.warning,
+            estimatedCostRub: 12000,
+          ),
+        );
+      } else {
+        checks.add(
+          BuyerCheckItem(
+            title: 'Сажевый фильтр DPF (TDI)',
+            valueText: '${dpfSoot.toStringAsFixed(1)} г сажи',
+            details: 'Сажевый фильтр чистый, регенерации проходят штатно.',
+            status: CheckStatus.ok,
+          ),
+        );
+      }
+    }
+
+    // 6. Критические ошибки в блоках и напряжение АКБ
     final criticalDtcs = snapshot.allDtcs
         .where((d) => d.severity == DtcSeverity.critical)
         .toList();
     if (criticalDtcs.isNotEmpty) {
       redFlags++;
+      // Добавляем оценку за критические ошибки, если они ещё не учтены в цепи/DSG/DPF
+      final extraCritCost = criticalDtcs.any((d) => d.code == 'C1112' || d.code == 'C1113')
+          ? 25000
+          : criticalDtcs.any((d) => d.code == 'P0299' || d.code == 'P0303')
+              ? 15000
+              : 0;
+      totalCostRub += extraCritCost;
       checks.add(
         BuyerCheckItem(
           title: 'Критические ошибки ЭБУ',
           valueText: '${criticalDtcs.length} шт. (${criticalDtcs.map((e) => e.code).join(', ')})',
-          details: 'Присутствуют серьёзные ошибки по силовым агрегатам.',
+          details: 'Присутствуют серьёзные ошибки по силовым агрегатам или полному приводу.',
           status: CheckStatus.critical,
+          estimatedCostRub: extraCritCost,
         ),
       );
     } else if (snapshot.metrics.batteryVoltageV < 12.0) {
@@ -281,7 +368,6 @@ class PrePurchaseInspector {
       );
     }
 
-    // Итоговый вердикт
     if (redFlags >= 2) {
       return PrePurchaseReport(
         verdict: BuyerVerdictLevel.red,
@@ -289,7 +375,7 @@ class PrePurchaseInspector {
         recommendation:
             'Найдены критические факторы (скрутка/свежий сброс/износ узлов). '
             'Если всё же рассматриваете авто — закладывайте торг не менее '
-            '${PrePurchaseReport._fmtNum(totalCostRub)} ₽ и полную проверку на подъёмнике.',
+            '${PrePurchaseReport.formatNum(totalCostRub)} ₽ и полную проверку на подъёмнике.',
         estimatedInvestmentRub: totalCostRub,
         checks: checks,
         mileageTable: mileages,
@@ -301,7 +387,7 @@ class PrePurchaseInspector {
         headline: 'Можно рассматривать с торгом',
         recommendation:
             'Авто без критического обмана, но есть ближайшие траты. '
-            'Обоснованный торг у капота: ~${PrePurchaseReport._fmtNum(totalCostRub)} ₽.',
+            'Обоснованный торг у капота: ~${PrePurchaseReport.formatNum(totalCostRub)} ₽.',
         estimatedInvestmentRub: totalCostRub,
         checks: checks,
         mileageTable: mileages,

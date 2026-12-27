@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/dtc_entry.dart';
 import '../../models/vehicle_snapshot.dart';
+import '../../protocol/vag_dtc_dictionary.dart';
 import '../../services/root_cause_analyzer.dart';
+import 'car_topology_widget.dart';
 
-class ScanTab extends StatelessWidget {
+class ScanTab extends StatefulWidget {
   const ScanTab({
     super.key,
     required this.snapshot,
@@ -21,13 +23,23 @@ class ScanTab extends StatelessWidget {
   final VoidCallback onClearDtcs;
 
   @override
+  State<ScanTab> createState() => _ScanTabState();
+}
+
+class _ScanTabState extends State<ScanTab> {
+  String? _selectedEcuAddress;
+
+  @override
   Widget build(BuildContext context) {
-    final snap = snapshot;
+    final snap = widget.snapshot;
     if (snap == null) {
       return const Center(child: CircularProgressIndicator());
     }
 
     final totalDtcs = snap.allDtcs.length;
+    final filteredModules = _selectedEcuAddress == null
+        ? snap.modules
+        : snap.modules.where((m) => m.address == _selectedEcuAddress).toList();
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -65,24 +77,38 @@ class ScanTab extends StatelessWidget {
                   ? const Color(0xFFF87171)
                   : Colors.white70,
             ),
+            _MetricChip(
+              icon: Icons.menu_book_outlined,
+              label: 'База кодов VAG',
+              value: '${VagDtcDictionary.totalEntries} кодов',
+              color: const Color(0xFF38BDF8),
+            ),
           ],
         ),
         const SizedBox(height: 16),
 
-        // --- Блок фишки: Детектор первопричины ---
+        // --- Интерактивная 2D-схема автомобиля ---
+        CarTopologyWidget(
+          modules: snap.modules,
+          selectedAddress: _selectedEcuAddress,
+          onSelectModule: (addr) => setState(() => _selectedEcuAddress = addr),
+        ),
+        const SizedBox(height: 16),
+
+        // --- Блок фишки: Детектор первопричины 2.0 ---
         Row(
           children: [
             const Icon(Icons.auto_awesome, color: Color(0xFF38BDF8), size: 20),
             const SizedBox(width: 8),
             const Expanded(
               child: Text(
-                'Детектор первопричины',
+                'Детектор первопричины 2.0',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
             ),
             if (totalDtcs > 0)
               OutlinedButton.icon(
-                onPressed: isBusy ? null : onClearDtcs,
+                onPressed: widget.isBusy ? null : widget.onClearDtcs,
                 icon: const Icon(Icons.delete_sweep_outlined, size: 18),
                 label: const Text('Сбросить ошибки'),
               ),
@@ -90,7 +116,7 @@ class ScanTab extends StatelessWidget {
         ),
         const SizedBox(height: 8),
 
-        if (clusters.isEmpty)
+        if (widget.clusters.isEmpty)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -108,7 +134,7 @@ class ScanTab extends StatelessWidget {
                         ),
                         SizedBox(height: 4),
                         Text(
-                          'Все опрошенные ЭБУ VAG чистые. Можно перейти во вкладку «Подборщик» или «Здоровье».',
+                          'Все 10 опрошенных ЭБУ VAG чистые. Перейдите в «Датчики» или «Подборщик».',
                           style: TextStyle(color: Colors.white60, fontSize: 13),
                         ),
                       ],
@@ -119,33 +145,45 @@ class ScanTab extends StatelessWidget {
             ),
           )
         else
-          ...clusters.map((cluster) => _RootCauseCard(cluster: cluster)),
+          ...widget.clusters.map((cluster) => _RootCauseCard(cluster: cluster)),
 
         const SizedBox(height: 20),
 
-        // --- Список всех опрошенных блоков VAG (как в Васе Диагносте, но чище) ---
-        const Text(
-          'Опрошенные блоки управления (Auto-Scan)',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+        // --- Список опрошенных блоков VAG ---
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _selectedEcuAddress == null
+                    ? 'Опрошенные блоки управления (${snap.modules.length})'
+                    : 'Выбранный блок на схеме: $_selectedEcuAddress',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+            ),
+            if (_selectedEcuAddress != null)
+              TextButton(
+                onPressed: () => setState(() => _selectedEcuAddress = null),
+                child: const Text('Сбросить фильтр'),
+              ),
+          ],
         ),
         const SizedBox(height: 8),
-        ...snap.modules.map((m) {
+        ...filteredModules.map((m) {
           final hasFaults = m.dtcs.isNotEmpty;
+          final badgeColor = m.hasCriticalFault
+              ? const Color(0xFFF87171)
+              : hasFaults
+                  ? const Color(0xFFFBBF24)
+                  : const Color(0xFF4ADE80);
           return Card(
             margin: const EdgeInsets.only(bottom: 10),
             child: ExpansionTile(
+              initiallyExpanded: _selectedEcuAddress == m.address,
               leading: CircleAvatar(
-                backgroundColor: hasFaults
-                    ? const Color(0xFFF87171).withValues(alpha: 0.18)
-                    : const Color(0xFF4ADE80).withValues(alpha: 0.16),
+                backgroundColor: badgeColor.withValues(alpha: 0.18),
                 child: Text(
                   m.address,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: hasFaults
-                        ? const Color(0xFFF87171)
-                        : const Color(0xFF4ADE80),
-                  ),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: badgeColor),
                 ),
               ),
               title: Text(
@@ -160,17 +198,9 @@ class ScanTab extends StatelessWidget {
               trailing: Chip(
                 label: Text(
                   hasFaults ? '${m.dtcs.length} ош.' : 'OK',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: hasFaults
-                        ? const Color(0xFFF87171)
-                        : const Color(0xFF4ADE80),
-                  ),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: badgeColor),
                 ),
-                backgroundColor: hasFaults
-                    ? const Color(0xFFF87171).withValues(alpha: 0.12)
-                    : const Color(0xFF4ADE80).withValues(alpha: 0.12),
+                backgroundColor: badgeColor.withValues(alpha: 0.12),
                 side: BorderSide.none,
               ),
               children: [
@@ -197,7 +227,8 @@ class ScanTab extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Статус: ${d.statusLabel} • UDS: 0x${d.rawUdsHex}',
+                            'Статус: ${d.statusLabel} • UDS: 0x${d.rawUdsHex}'
+                            '${d.estimatedRepairRub != null ? " • Ремонт: ${d.estimatedRepairRub}" : ""}',
                             style: const TextStyle(fontSize: 12, color: Colors.white60),
                           ),
                           if (d.freezeFrame != null)
@@ -206,10 +237,7 @@ class ScanTab extends StatelessWidget {
                               '${d.freezeFrame!.voltageV.toStringAsFixed(1)}V • '
                               '${d.freezeFrame!.engineRpm} об/мин • '
                               '${d.freezeFrame!.coolantTempC}°C',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF38BDF8),
-                              ),
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF38BDF8)),
                             ),
                         ],
                       ),
@@ -269,7 +297,7 @@ class _RootCauseCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
-                    'Затронуто ошибок: ${cluster.totalAffectedCount}',
+                    'Ошибок: ${cluster.totalAffectedCount}',
                     style: TextStyle(fontSize: 12, color: accent, fontWeight: FontWeight.w600),
                   ),
                 ),

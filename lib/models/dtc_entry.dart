@@ -18,6 +18,15 @@ class FreezeFrameData {
         'engineRpm': engineRpm,
         'coolantTempC': coolantTempC,
       };
+
+  factory FreezeFrameData.fromJson(Map<String, dynamic> json) {
+    return FreezeFrameData(
+      mileageKm: (json['mileageKm'] as num?)?.toInt() ?? 0,
+      voltageV: (json['voltageV'] as num?)?.toDouble() ?? 12.0,
+      engineRpm: (json['engineRpm'] as num?)?.toInt() ?? 0,
+      coolantTempC: (json['coolantTempC'] as num?)?.toInt() ?? 80,
+    );
+  }
 }
 
 /// Статус ошибки согласно UDS (ISO 14229 statusOfDTC).
@@ -68,11 +77,40 @@ class DtcEntry {
 
   Map<String, dynamic> toJson() => {
         'ecuAddress': ecuAddress,
+        'ecuName': ecuName,
         'code': code,
         'rawUdsHex': rawUdsHex,
         'statusByte': statusByte,
         'title': title,
-        'isActive': isActive,
+        'description': description,
+        'severity': severity.name,
+        'possibleCauses': possibleCauses,
+        'estimatedRepairRub': estimatedRepairRub,
         if (freezeFrame != null) 'freezeFrame': freezeFrame!.toJson(),
       };
+
+  factory DtcEntry.fromJson(Map<String, dynamic> json) {
+    final sevName = json['severity'] as String? ?? 'warning';
+    final sev = DtcSeverity.values.firstWhere(
+      (e) => e.name == sevName,
+      orElse: () => DtcSeverity.warning,
+    );
+    final ffJson = json['freezeFrame'] as Map<String, dynamic>?;
+    return DtcEntry(
+      ecuAddress: json['ecuAddress'] as String? ?? '01',
+      ecuName: json['ecuName'] as String? ?? 'ЭБУ',
+      code: json['code'] as String? ?? 'P0000',
+      rawUdsHex: json['rawUdsHex'] as String? ?? '000000',
+      statusByte: (json['statusByte'] as num?)?.toInt() ?? 0x08,
+      title: json['title'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+      severity: sev,
+      possibleCauses: (json['possibleCauses'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      estimatedRepairRub: json['estimatedRepairRub'] as String?,
+      freezeFrame: ffJson != null ? FreezeFrameData.fromJson(ffJson) : null,
+    );
+  }
 }

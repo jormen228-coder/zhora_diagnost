@@ -166,6 +166,62 @@ class HealthDiaryTab extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
+        // --- Карточка сажевого фильтра DPF (только для дизельных TDI) ---
+        if (snap.metrics.dpfSootMassG != null) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.filter_alt_outlined, color: Color(0xFFF87171)),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Сажевый фильтр DPF (TDI, предел 40 г)',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      Text(
+                        '${snap.metrics.dpfSootMassG!.toStringAsFixed(1)} г',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: snap.metrics.dpfSootMassG! >= 40
+                              ? const Color(0xFFF87171)
+                              : const Color(0xFF4ADE80),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: (snap.metrics.dpfSootMassG! / 55.0).clamp(0.0, 1.0),
+                      minHeight: 10,
+                      backgroundColor: Colors.white12,
+                      color: snap.metrics.dpfSootMassG! >= 40
+                          ? const Color(0xFFF87171)
+                          : const Color(0xFFFBBF24),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    snap.metrics.dpfSootMassG! >= 40
+                        ? 'Критическое накопление сажи! Рекомендуется мойка фильтра на стенде и проверка датчика G450.'
+                        : 'Сажевый фильтр в рабочем состоянии, регенерации проходят штатно.',
+                    style: const TextStyle(fontSize: 13, color: Colors.white70),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+
         // --- Журнал снимков ---
         const Text(
           'История снимков автомобиля',

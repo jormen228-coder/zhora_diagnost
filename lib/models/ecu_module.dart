@@ -6,11 +6,13 @@ class VagEcuDefinition {
     required this.shortName,
     required this.txId,
     required this.rxId,
+    required this.mapX,
+    required this.mapY,
     this.supportsMileage = false,
     this.supportsCoding = false,
   });
 
-  /// Классический адрес блока VAG (как в Васе Диагносте): 01, 02, 03, 17, 19, 44.
+  /// Классический адрес блока VAG (как в Васе Диагносте): 01, 02, 03, 08, 09, 15, 17, 19, 22, 44.
   final String address;
   final String name;
   final String shortName;
@@ -19,11 +21,15 @@ class VagEcuDefinition {
   final String txId;
   final String rxId;
 
+  /// Нормализованные координаты узла на 2D-схеме автомобиля (вид сверху, 0.0..1.0).
+  final double mapX;
+  final double mapY;
+
   final bool supportsMileage;
   final bool supportsCoding;
 }
 
-/// Стандартный список основных блоков VAG (платформы MQB / MLB / PQ35-UDS).
+/// Расширенный список основных блоков VAG (платформы MQB / MLB / PQ35-UDS).
 class VagEcuCatalog {
   static const List<VagEcuDefinition> standardModules = [
     VagEcuDefinition(
@@ -32,15 +38,19 @@ class VagEcuCatalog {
       shortName: 'Двигатель',
       txId: '7E0',
       rxId: '7E8',
+      mapX: 0.50,
+      mapY: 0.19,
       supportsMileage: true,
       supportsCoding: true,
     ),
     VagEcuDefinition(
       address: '02',
-      name: 'Электроника КП (DSG)',
+      name: 'Электроника КП (DSG / АКПП)',
       shortName: 'КП / DSG',
       txId: '7E1',
       rxId: '7E9',
+      mapX: 0.50,
+      mapY: 0.31,
       supportsMileage: true,
       supportsCoding: true,
     ),
@@ -50,7 +60,31 @@ class VagEcuCatalog {
       shortName: 'ABS / ESP',
       txId: '713',
       rxId: '77D',
+      mapX: 0.22,
+      mapY: 0.25,
       supportsMileage: true,
+      supportsCoding: true,
+    ),
+    VagEcuDefinition(
+      address: '44',
+      name: 'Усилитель рулевого управления',
+      shortName: 'Рейка',
+      txId: '712',
+      rxId: '77C',
+      mapX: 0.78,
+      mapY: 0.25,
+      supportsMileage: false,
+      supportsCoding: true,
+    ),
+    VagEcuDefinition(
+      address: '09',
+      name: 'Блок управления бортовой сети (BCM)',
+      shortName: 'BCM 09',
+      txId: '70E',
+      rxId: '778',
+      mapX: 0.25,
+      mapY: 0.44,
+      supportsMileage: false,
       supportsCoding: true,
     ),
     VagEcuDefinition(
@@ -59,7 +93,20 @@ class VagEcuCatalog {
       shortName: 'Приборка',
       txId: '714',
       rxId: '77E',
+      mapX: 0.38,
+      mapY: 0.47,
       supportsMileage: true,
+      supportsCoding: true,
+    ),
+    VagEcuDefinition(
+      address: '08',
+      name: 'Электроника климат-контроля (Climatronic)',
+      shortName: 'Климат',
+      txId: '746',
+      rxId: '7B0',
+      mapX: 0.56,
+      mapY: 0.44,
+      supportsMileage: false,
       supportsCoding: true,
     ),
     VagEcuDefinition(
@@ -68,15 +115,30 @@ class VagEcuCatalog {
       shortName: 'Gateway',
       txId: '710',
       rxId: '77A',
+      mapX: 0.75,
+      mapY: 0.47,
       supportsMileage: false,
       supportsCoding: true,
     ),
     VagEcuDefinition(
-      address: '44',
-      name: 'Усилитель рулевого управления',
-      shortName: 'Рулевая рейка',
-      txId: '712',
-      rxId: '77C',
+      address: '15',
+      name: 'Подушки безопасности (SRS / Airbag)',
+      shortName: 'Airbag',
+      txId: '715',
+      rxId: '77F',
+      mapX: 0.50,
+      mapY: 0.60,
+      supportsMileage: false,
+      supportsCoding: true,
+    ),
+    VagEcuDefinition(
+      address: '22',
+      name: 'Электроника полного привода (Haldex)',
+      shortName: 'Haldex',
+      txId: '717',
+      rxId: '781',
+      mapX: 0.50,
+      mapY: 0.79,
       supportsMileage: false,
       supportsCoding: true,
     ),

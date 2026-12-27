@@ -10,14 +10,45 @@ typedef ScanProgressCallback = void Function(
   String statusMessage,
 );
 
+/// Один мгновенный кадр живых датчиков VAG (Live Data).
+class LiveTelemetryFrame {
+  const LiveTelemetryFrame({
+    required this.timestamp,
+    required this.rpm,
+    required this.speedKmh,
+    required this.actualBoostBar,
+    required this.targetBoostBar,
+    required this.fuelRailBar,
+    required this.oilTempC,
+    required this.dsgTempC,
+    required this.batteryVoltageV,
+    required this.ignitionRetardCyl,
+  });
+
+  final DateTime timestamp;
+  final int rpm;
+  final int speedKmh;
+
+  /// Избыточный наддув (бар относительно атмосферы 1.0 бар; отрицательные = разрежение).
+  final double actualBoostBar;
+  final double targetBoostBar;
+  final int fuelRailBar;
+  final int oilTempC;
+  final int dsgTempC;
+  final double batteryVoltageV;
+
+  /// Откаты угла опережения зажигания по 4 цилиндрам (в градусах, например -3.0°).
+  final List<double> ignitionRetardCyl;
+}
+
 /// Клиент протокола VAG UDS (ISO 14229 поверх ISO-TP).
-/// Выполняет Auto-Scan, собирает VehicleSnapshot, сбрасывает ошибки и обновляет кодировки.
+/// Выполняет Auto-Scan, собирает VehicleSnapshot, читает Live Data, сбрасывает ошибки и пишет кодировки.
 class VagUdsClient {
   VagUdsClient(this.adapter);
 
   final Elm327Adapter adapter;
 
-  /// Выполняет полный Auto-Scan стандартных блоков VAG и возвращает единый [VehicleSnapshot].
+  /// Выполняет полный Auto-Scan всех 10 блоков VAG и возвращает единый [VehicleSnapshot].
   Future<VehicleSnapshot> runAutoScan({
     required String vehicleLabel,
     ScanProgressCallback? onProgress,
@@ -39,6 +70,9 @@ class VagUdsClient {
     int clutch1Pct = 80;
     int clutch2Pct = 80;
     int dsgOverheats = 0;
+    double? dpfSootMassG;
+    int oilTempC = 92;
+    int dsgTempC = 78;
 
     final scannedModules = <ModuleScanResult>[];
 
@@ -83,7 +117,7 @@ class VagUdsClient {
         mileageKm = await _readUint24Did('22 03');
       }
 
-      // 4. Длинное кодирование (для Time Machine)
+      // 4. Длинное кодирование (для Time Machine и Long Coding Helper)
       String? codingHex;
       if (def.supportsCoding) {
         codingHex = await _readRawHexDid('06 00');
@@ -96,6 +130,15 @@ class VagUdsClient {
 
         final injRaw = await _readUint16Did('10 20');
         if (injRaw != null) injectorCorrMg = injRaw / 100.0;
+
+        final temps = await _readDidPayload('10 33');
+        if (temps != null && temps.length >= 2) {
+          oilTempC = temps[0] - 40;
+          dsgTempC = temps[1] - 40;
+        }
+
+        final sootRaw = await _readUint16Did('10 40');
+        if (sootRaw != null) dpfSootMassG = sootRaw / 10.0;
       } else if (def.address == '02') {
         final dsgData = await _readDidPayload('20 41');
         if (dsgData != null && dsgData.length >= 3) {
@@ -139,12 +182,68 @@ class VagUdsClient {
         dsgClutch2RemainingPct: clutch2Pct,
         dsgOverheatCount: dsgOverheats,
         injectorCorrectionMaxMg: injectorCorrMg,
+        dpfSootMassG: dpfSootMassG,
+        oilTempC: oilTempC,
+        dsgTempC: dsgTempC,
       ),
       note: note,
     );
   }
 
-  /// Сбрасывает ошибки во всех блоках (UDS 14 FF FF FF).
+  /// Читает один живой кадр телеметрии (Live Data) из блока двигателя `01`.
+  Future<LiveTelemetryFrame> readLiveTelemetryFrame() async {
+    if (!adapter.transport.isConnected) {
+      await adapter.initializeForVagCan();
+    }
+    await adapter.selectCanModule(txId: '7E0', rxId: '7E8');
+
+    final rpmBytes = await adapter.sendHexBytes('01 0C');
+    final rpm = (rpmBytes.length >= 4 && rpmBytes[0] == 0x41 && rpmBytes[1] == 0x0C)
+        ? (((rpmBytes[2] << 8) | rpmBytes[3]) / 4).round()
+        : 800;
+
+    final spdBytes = await adapter.sendHexBytes('01 0D');
+    final speedKmh = (spdBytes.length >= 3 && spdBytes[0] == 0x41 && spdBytes[1] == 0x0D)
+        ? spdBytes[2]
+        : 0;
+
+    final mapBytes = await adapter.sendHexBytes('01 0B');
+    final actualKpa = (mapBytes.length >= 3 && mapBytes[0] == 0x41 && mapBytes[1] == 0x0B)
+        ? mapBytes[2]
+        : 100;
+
+    final targetKpa = await _readUint16Did('10 30') ?? actualKpa;
+    final railBar = await _readUint16Did('10 32') ?? 45;
+    final retardPayload = await _readDidPayload('10 31');
+    final retard = (retardPayload != null && retardPayload.length >= 4)
+        ? [
+            -(retardPayload[0] / 10.0),
+            -(retardPayload[1] / 10.0),
+            -(retardPayload[2] / 10.0),
+            -(retardPayload[3] / 10.0),
+          ]
+        : const [0.0, 0.0, 0.0, 0.0];
+
+    final temps = await _readDidPayload('10 33');
+    final oilC = (temps != null && temps.length >= 2) ? temps[0] - 40 : 92;
+    final dsgC = (temps != null && temps.length >= 2) ? temps[1] - 40 : 78;
+    final volt = await adapter.readBatteryVoltage();
+
+    return LiveTelemetryFrame(
+      timestamp: DateTime.now(),
+      rpm: rpm,
+      speedKmh: speedKmh,
+      actualBoostBar: (actualKpa - 100) / 100.0,
+      targetBoostBar: (targetKpa - 100) / 100.0,
+      fuelRailBar: railBar,
+      oilTempC: oilC,
+      dsgTempC: dsgC,
+      batteryVoltageV: volt,
+      ignitionRetardCyl: retard,
+    );
+  }
+
+  /// Сбрасывает ошибки во всех блоках (`UDS 14 FF FF FF`).
   Future<int> clearAllDtcs() async {
     var clearedModules = 0;
     for (final def in VagEcuCatalog.standardModules) {
@@ -158,7 +257,6 @@ class VagUdsClient {
   }
 
   /// Записывает длинное кодирование в указанный блок (`UDS 2E 06 00 <hex>`).
-  /// Используется для активации функций и отката в Time Machine.
   Future<bool> writeLongCoding({
     required String ecuAddress,
     required String codingHex,
@@ -234,7 +332,6 @@ class VagUdsClient {
     }
 
     final result = <DtcEntry>[];
-    // После 59 02 <mask> каждые 4 байта = [DTC_HI, DTC_MID, DTC_LO, STATUS]
     for (var i = 3; i + 3 < bytes.length; i += 4) {
       final b0 = bytes[i];
       final b1 = bytes[i + 1];
@@ -245,7 +342,6 @@ class VagUdsClient {
       final stdCode = VagDtcDictionary.decodeStandardCode(b0, b1);
       final info = VagDtcDictionary.lookup(stdCode);
 
-      // Читаем Freeze Frame (19 04 <3-byte DTC> FF)
       final ff = await _readFreezeFrame(b0, b1, b2);
 
       result.add(
@@ -269,7 +365,6 @@ class VagUdsClient {
 
   Future<FreezeFrameData?> _readFreezeFrame(int b0, int b1, int b2) async {
     final resp = await adapter.sendHexBytes('19 04 ${_h2(b0)} ${_h2(b1)} ${_h2(b2)} FF');
-    // Формат ответа: 59 04 B0 B1 B2 REC KM0 KM1 KM2 VOLT_DECI RPM_HI RPM_LO TEMP+40
     if (resp.length >= 13 && resp[0] == 0x59 && resp[1] == 0x04) {
       final km = (resp[6] << 16) | (resp[7] << 8) | resp[8];
       final voltage = resp[9] / 10.0;

@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:universal_ble/universal_ble.dart';
+
 /// Запись обмена с адаптером для живой UDS/HEX консоли.
 class TransportLogEntry {
   const TransportLogEntry({
@@ -14,10 +20,6 @@ class TransportLogEntry {
 }
 
 /// Абстрактный транспорт связи с OBD-II адаптером.
-///
-/// Реализации:
-/// - [MockVagTransport] — встроенный эмулятор VAG (для разработки, тестов и демо-режима App Store).
-/// - [BleAdapterTransport] — заготовка под реальный BLE-адаптер (Vgate vLinker / OBDLink) через `universal_ble`.
 abstract class AdapterTransport {
   String get name;
   bool get isConnected;
@@ -33,19 +35,67 @@ abstract class AdapterTransport {
   void clearLogs();
 }
 
-/// Заготовка BLE-транспорта для подключения реального адаптера (Vgate vLinker MC+/FD+, OBDLink CX).
-///
-/// При переходе к тестам в реальном авто достаточно подключить пакет `universal_ble`
-/// и реализовать запись/чтение GATT-характеристик (например, FFF0/FFF1/FFF2 или Nordic UART).
-class BleAdapterTransport implements AdapterTransport {
-  BleAdapterTransport({this.deviceName = 'Vgate vLinker MC+ (BLE)'});
+/// Найденное по Bluetooth LE устройство для диалога выбора адаптера.
+class DiscoveredBleAdapter {
+  const DiscoveredBleAdapter({
+    required this.deviceId,
+    required this.name,
+    this.rssi,
+  });
 
+  final String deviceId;
+  final String name;
+  final int? rssi;
+
+  bool get looksLikeObd {
+    final lower = name.toLowerCase();
+    return lower.contains('vlink') ||
+        lower.contains('vgate') ||
+        lower.contains('obd') ||
+        lower.contains('elm') ||
+        lower.contains('icar') ||
+        lower.contains('veepeak') ||
+        lower.contains('carista') ||
+        lower.contains('ios-vlink');
+  }
+}
+
+/// Реальный BLE-транспорт поверх `universal_ble` (Android / iOS / Windows / Web Bluetooth).
+/// Поддерживает популярные сервисы адаптеров Vgate vLinker MC+/FD+ (18F0), ELM327 BLE (FFF0 / FFE0)
+/// и Nordic UART (6E400001).
+class BleAdapterTransport implements AdapterTransport {
+  BleAdapterTransport({
+    required this.deviceId,
+    required this.deviceName,
+  });
+
+  final String deviceId;
   final String deviceName;
+
+  static const List<String> knownObdServicePrefixes = [
+    '000018f0', // Vgate vLinker MC+ / FD+ / iCar Pro BLE 4.0
+    '18f0',
+    '0000fff0', // Стандартные ELM327 BLE / OBDLink CX
+    'fff0',
+    '0000ffe0', // HM-10 / китайские BLE OBD
+    'ffe0',
+    '6e400001', // Nordic UART Service
+  ];
+
   final List<TransportLogEntry> _logs = [];
   bool _connected = false;
 
+  String? _serviceUuid;
+  String? _writeCharUuid;
+  String? _notifyCharUuid;
+  bool _writeWithoutResponse = false;
+
+  StreamSubscription<Uint8List>? _rxSub;
+  final StringBuffer _rxBuffer = StringBuffer();
+  Completer<String>? _pendingResponse;
+
   @override
-  String get name => deviceName;
+  String get name => '$deviceName [BLE]';
 
   @override
   bool get isConnected => _connected;
@@ -54,23 +104,185 @@ class BleAdapterTransport implements AdapterTransport {
   List<TransportLogEntry> get logs => List.unmodifiable(_logs);
 
   @override
+  void clearLogs() => _logs.clear();
+
+  /// Сканирует ближайшие BLE-устройства в течение [duration] и возвращает список адаптеров.
+  static Future<List<DiscoveredBleAdapter>> scanAdapters({
+    Duration duration = const Duration(seconds: 5),
+  }) async {
+    final found = <String, DiscoveredBleAdapter>{};
+    await UniversalBle.requestPermissions();
+
+    final sub = UniversalBle.scanStream.listen((device) {
+      final label = (device.name ?? '').trim();
+      if (label.isEmpty) return;
+      found[device.deviceId] = DiscoveredBleAdapter(
+        deviceId: device.deviceId,
+        name: label,
+        rssi: device.rssi,
+      );
+    });
+
+    try {
+      await UniversalBle.startScan(skipDuplicates: false);
+      await Future<void>.delayed(duration);
+    } finally {
+      await UniversalBle.stopScan();
+      await sub.cancel();
+    }
+
+    final list = found.values.toList();
+    // Поднимаем адаптеры, похожие на OBD/vLinker, наверх списка
+    list.sort((a, b) {
+      if (a.looksLikeObd != b.looksLikeObd) {
+        return a.looksLikeObd ? -1 : 1;
+      }
+      return (b.rssi ?? -100).compareTo(a.rssi ?? -100);
+    });
+    return list;
+  }
+
+  @override
   Future<void> connect() async {
-    throw UnsupportedError(
-      'Реальный BLE-транспорт подключается на этапе сборки под Android/iOS/Windows '
-      'через пакет universal_ble. Для работы и тестов сейчас используйте встроенный эмулятор VAG.',
+    _log('RX', 'BLE CONNECTING $deviceName ($deviceId)...');
+    await UniversalBle.connect(deviceId, timeout: const Duration(seconds: 15));
+
+    final services = await UniversalBle.discoverServices(deviceId);
+    _resolveCharacteristics(services);
+
+    if (_serviceUuid == null || _writeCharUuid == null || _notifyCharUuid == null) {
+      await UniversalBle.disconnect(deviceId);
+      throw StateError(
+        'Устройство "$deviceName" не содержит стандартных GATT-характеристик OBD-II (18F0 / FFF0 / FFE0 / NUS).',
+      );
+    }
+
+    await UniversalBle.subscribeNotifications(
+      deviceId,
+      _serviceUuid!,
+      _notifyCharUuid!,
     );
+
+    _rxSub = UniversalBle.characteristicValueStream(
+      deviceId,
+      _notifyCharUuid!,
+      serviceId: _serviceUuid,
+    ).listen(_onChunkReceived);
+
+    _connected = true;
+    _log('RX', 'BLE CONNECTED (service=$_serviceUuid)');
+  }
+
+  void _resolveCharacteristics(List<BleService> services) {
+    // Сначала ищем известные OBD-сервисы, иначе берём первый сервис с write+notify
+    final sorted = List<BleService>.from(services)
+      ..sort((a, b) {
+        final aMatch = knownObdServicePrefixes.any((p) => a.uuid.toLowerCase().startsWith(p));
+        final bMatch = knownObdServicePrefixes.any((p) => b.uuid.toLowerCase().startsWith(p));
+        if (aMatch != bMatch) return aMatch ? -1 : 1;
+        return 0;
+      });
+
+    for (final svc in sorted) {
+      String? wChar;
+      bool wNoResp = false;
+      String? nChar;
+      for (final c in svc.characteristics) {
+        final props = c.properties;
+        if (wChar == null &&
+            (props.contains(CharacteristicProperty.write) ||
+                props.contains(CharacteristicProperty.writeWithoutResponse))) {
+          wChar = c.uuid;
+          wNoResp = !props.contains(CharacteristicProperty.write);
+        }
+        if (nChar == null &&
+            (props.contains(CharacteristicProperty.notify) ||
+                props.contains(CharacteristicProperty.indicate))) {
+          nChar = c.uuid;
+        }
+      }
+      if (wChar != null && nChar != null) {
+        _serviceUuid = svc.uuid;
+        _writeCharUuid = wChar;
+        _notifyCharUuid = nChar;
+        _writeWithoutResponse = wNoResp;
+        return;
+      }
+    }
+  }
+
+  void _onChunkReceived(Uint8List chunk) {
+    final text = ascii.decode(chunk, allowInvalid: true);
+    _rxBuffer.write(text);
+
+    if (_rxBuffer.toString().contains('>')) {
+      final raw = _rxBuffer.toString();
+      _rxBuffer.clear();
+      final cleaned = raw
+          .replaceAll('>', '')
+          .replaceAll('\r', ' ')
+          .replaceAll('\n', ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      _log('RX', cleaned);
+      final pending = _pendingResponse;
+      if (pending != null && !pending.isCompleted) {
+        pending.complete(cleaned);
+      }
+    }
   }
 
   @override
   Future<void> disconnect() async {
+    await _rxSub?.cancel();
+    _rxSub = null;
+    if (_connected) {
+      await UniversalBle.disconnect(deviceId);
+    }
     _connected = false;
+    _log('RX', 'BLE DISCONNECTED');
   }
 
   @override
   Future<String> sendCommand(String command) async {
-    throw StateError('BLE-адаптер не подключён');
+    if (!_connected || _serviceUuid == null || _writeCharUuid == null) {
+      throw StateError('BLE-адаптер не подключён');
+    }
+    final clean = command.trim().toUpperCase();
+    _log('TX', clean);
+
+    _rxBuffer.clear();
+    final completer = Completer<String>();
+    _pendingResponse = completer;
+
+    final bytes = Uint8List.fromList(ascii.encode('$clean\r'));
+    await UniversalBle.write(
+      deviceId,
+      _serviceUuid!,
+      _writeCharUuid!,
+      bytes,
+      withoutResponse: _writeWithoutResponse,
+    );
+
+    return completer.future.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {
+        _pendingResponse = null;
+        return 'NO DATA';
+      },
+    );
   }
 
-  @override
-  void clearLogs() => _logs.clear();
+  void _log(String dir, String payload) {
+    _logs.add(
+      TransportLogEntry(
+        timestamp: DateTime.now(),
+        direction: dir,
+        payload: payload,
+      ),
+    );
+    if (_logs.length > 500) {
+      _logs.removeRange(0, _logs.length - 500);
+    }
+  }
 }

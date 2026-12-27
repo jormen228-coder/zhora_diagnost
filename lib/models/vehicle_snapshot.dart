@@ -26,6 +26,9 @@ class ModuleScanResult {
 
   bool get hasFaults => dtcs.isNotEmpty;
 
+  bool get hasCriticalFault =>
+      dtcs.any((d) => d.severity == DtcSeverity.critical);
+
   ModuleScanResult copyWith({
     String? longCodingHex,
     List<DtcEntry>? dtcs,
@@ -42,6 +45,35 @@ class ModuleScanResult {
       dtcs: dtcs ?? this.dtcs,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'address': address,
+        'name': name,
+        'shortName': shortName,
+        'reachable': reachable,
+        'partNumber': partNumber,
+        'softwareVersion': softwareVersion,
+        'mileageKm': mileageKm,
+        'longCodingHex': longCodingHex,
+        'dtcs': dtcs.map((d) => d.toJson()).toList(),
+      };
+
+  factory ModuleScanResult.fromJson(Map<String, dynamic> json) {
+    return ModuleScanResult(
+      address: json['address'] as String? ?? '01',
+      name: json['name'] as String? ?? '',
+      shortName: json['shortName'] as String? ?? '',
+      reachable: json['reachable'] as bool? ?? true,
+      partNumber: json['partNumber'] as String?,
+      softwareVersion: json['softwareVersion'] as String?,
+      mileageKm: (json['mileageKm'] as num?)?.toInt(),
+      longCodingHex: json['longCodingHex'] as String?,
+      dtcs: (json['dtcs'] as List<dynamic>?)
+              ?.map((e) => DtcEntry.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+    );
+  }
 }
 
 /// Ключевые VAG-специфичные параметры, извлекаемые по DID (`22 <DID>`).
@@ -54,6 +86,9 @@ class VagHealthMetrics {
     required this.dsgClutch2RemainingPct,
     required this.dsgOverheatCount,
     required this.injectorCorrectionMaxMg,
+    this.dpfSootMassG,
+    this.oilTempC = 92,
+    this.dsgTempC = 78,
   });
 
   final double batteryVoltageV;
@@ -73,11 +108,44 @@ class VagHealthMetrics {
 
   /// Максимальная коррекция по форсункам (мг/цикл).
   final double injectorCorrectionMaxMg;
+
+  /// Масса сажи в сажевом фильтре DPF (для дизелей TDI), г. Null для бензиновых.
+  final double? dpfSootMassG;
+
+  final int oilTempC;
+  final int dsgTempC;
+
+  Map<String, dynamic> toJson() => {
+        'batteryVoltageV': batteryVoltageV,
+        'distanceSinceClearKm': distanceSinceClearKm,
+        'chainPhaseAngleDeg': chainPhaseAngleDeg,
+        'dsgClutch1RemainingPct': dsgClutch1RemainingPct,
+        'dsgClutch2RemainingPct': dsgClutch2RemainingPct,
+        'dsgOverheatCount': dsgOverheatCount,
+        'injectorCorrectionMaxMg': injectorCorrectionMaxMg,
+        'dpfSootMassG': dpfSootMassG,
+        'oilTempC': oilTempC,
+        'dsgTempC': dsgTempC,
+      };
+
+  factory VagHealthMetrics.fromJson(Map<String, dynamic> json) {
+    return VagHealthMetrics(
+      batteryVoltageV: (json['batteryVoltageV'] as num?)?.toDouble() ?? 12.4,
+      distanceSinceClearKm: (json['distanceSinceClearKm'] as num?)?.toInt() ?? 0,
+      chainPhaseAngleDeg: (json['chainPhaseAngleDeg'] as num?)?.toDouble() ?? -1.5,
+      dsgClutch1RemainingPct: (json['dsgClutch1RemainingPct'] as num?)?.toInt() ?? 80,
+      dsgClutch2RemainingPct: (json['dsgClutch2RemainingPct'] as num?)?.toInt() ?? 80,
+      dsgOverheatCount: (json['dsgOverheatCount'] as num?)?.toInt() ?? 0,
+      injectorCorrectionMaxMg: (json['injectorCorrectionMaxMg'] as num?)?.toDouble() ?? 0.3,
+      dpfSootMassG: (json['dpfSootMassG'] as num?)?.toDouble(),
+      oilTempC: (json['oilTempC'] as num?)?.toInt() ?? 92,
+      dsgTempC: (json['dsgTempC'] as num?)?.toInt() ?? 78,
+    );
+  }
 }
 
 /// Единый «Снимок автомобиля» (Vehicle Snapshot).
-/// Все 4 функции приложения (Auto-Scan, Первопричина, Подборщик, Здоровье, Time Machine)
-/// работают поверх этого объекта.
+/// Все функции приложения работают поверх этого объекта.
 class VehicleSnapshot {
   const VehicleSnapshot({
     required this.id,
@@ -125,7 +193,14 @@ class VehicleSnapshot {
     return 0;
   }
 
-  /// Карта кодировок по адресам блоков (для Time Machine).
+  /// Максимальный реальный пробег среди всех блоков.
+  int get maxMileageKm {
+    final vals = mileagesByModule.values;
+    if (vals.isEmpty) return 0;
+    return vals.reduce((a, b) => a > b ? a : b);
+  }
+
+  /// Карта кодировок по адресам блоков (для Time Machine и Long Coding Helper).
   Map<String, String> get codingsByModule {
     final result = <String, String>{};
     for (final m in modules) {
@@ -134,5 +209,34 @@ class VehicleSnapshot {
       }
     }
     return result;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'timestamp': timestamp.toIso8601String(),
+        'vin': vin,
+        'vehicleLabel': vehicleLabel,
+        'adapterName': adapterName,
+        'modules': modules.map((m) => m.toJson()).toList(),
+        'metrics': metrics.toJson(),
+        'note': note,
+      };
+
+  factory VehicleSnapshot.fromJson(Map<String, dynamic> json) {
+    return VehicleSnapshot(
+      id: json['id'] as String? ?? 'snap_0',
+      timestamp: DateTime.tryParse(json['timestamp'] as String? ?? '') ?? DateTime.now(),
+      vin: json['vin'] as String? ?? 'UNKNOWN',
+      vehicleLabel: json['vehicleLabel'] as String? ?? 'VAG',
+      adapterName: json['adapterName'] as String? ?? 'Adapter',
+      modules: (json['modules'] as List<dynamic>?)
+              ?.map((e) => ModuleScanResult.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      metrics: VagHealthMetrics.fromJson(
+        (json['metrics'] as Map<String, dynamic>?) ?? const {},
+      ),
+      note: json['note'] as String?,
+    );
   }
 }

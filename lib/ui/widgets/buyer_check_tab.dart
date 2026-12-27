@@ -1,10 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
 
 import '../../models/vehicle_snapshot.dart';
+import '../../services/pdf_report_generator.dart';
 import '../../services/pre_purchase_inspector.dart';
 
-class BuyerCheckTab extends StatelessWidget {
+class BuyerCheckTab extends StatefulWidget {
   const BuyerCheckTab({
     super.key,
     required this.snapshot,
@@ -15,9 +17,45 @@ class BuyerCheckTab extends StatelessWidget {
   final PrePurchaseReport? report;
 
   @override
+  State<BuyerCheckTab> createState() => _BuyerCheckTabState();
+}
+
+class _BuyerCheckTabState extends State<BuyerCheckTab> {
+  final Set<String> _selectedExtraIds = {};
+  bool _generatingPdf = false;
+  final PdfReportGenerator _pdfGenerator = PdfReportGenerator();
+
+  List<BargainExtraItem> get _selectedExtras => PrePurchaseReport.standardExtras
+      .where((e) => _selectedExtraIds.contains(e.id))
+      .toList(growable: false);
+
+  Future<void> _downloadPdf(VehicleSnapshot snap, PrePurchaseReport rep) async {
+    if (_generatingPdf) return;
+    setState(() => _generatingPdf = true);
+    try {
+      final bytes = await _pdfGenerator.buildBuyerReportPdf(
+        snapshot: snap,
+        report: rep,
+        selectedExtras: _selectedExtras,
+      );
+      await Printing.sharePdf(
+        bytes: bytes,
+        filename: 'zhora_diagnost_${snap.vin}.pdf',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось сформировать PDF: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _generatingPdf = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final snap = snapshot;
-    final rep = report;
+    final snap = widget.snapshot;
+    final rep = widget.report;
     if (snap == null || rep == null) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -27,6 +65,9 @@ class BuyerCheckTab extends StatelessWidget {
       BuyerVerdictLevel.yellow => (const Color(0xFFFBBF24), Icons.warning_amber_rounded),
       BuyerVerdictLevel.red => (const Color(0xFFF87171), Icons.gpp_bad),
     };
+
+    final extraSum = _selectedExtras.fold<int>(0, (sum, e) => sum + e.costRub);
+    final grandTotal = rep.estimatedInvestmentRub + extraSum;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -85,56 +126,76 @@ class BuyerCheckTab extends StatelessWidget {
                 style: const TextStyle(fontSize: 14, height: 1.4),
               ),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.black26,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Оценка ближайших вложений / торг',
-                            style: TextStyle(fontSize: 11, color: Colors.white60),
-                          ),
-                          Text(
-                            rep.estimatedInvestmentRub == 0
-                                ? '0 ₽ (вложений не требуется)'
-                                : '~${_fmtNum(rep.estimatedInvestmentRub)} ₽',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    onPressed: () async {
-                      final text = rep.buildShareableText(snap);
-                      await Clipboard.setData(ClipboardData(text: text));
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Отчёт скопирован в буфер обмена (можно отправить в Telegram/WhatsApp)'),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.black26,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Wrap(
+                  spacing: 16,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Итого обоснованный торг / вложения',
+                          style: TextStyle(fontSize: 11.5, color: Colors.white60),
                         ),
-                      );
-                    },
-                    icon: const Icon(Icons.copy_all, size: 18),
-                    label: const Text('Скопировать отчёт'),
-                  ),
-                ],
+                        Text(
+                          grandTotal == 0
+                              ? '0 ₽ (вложений не требуется)'
+                              : '~${PrePurchaseReport.formatNum(grandTotal)} ₽'
+                                  '${extraSum > 0 ? " (ЭБУ: ${PrePurchaseReport.formatNum(rep.estimatedInvestmentRub)} + осмотр: ${PrePurchaseReport.formatNum(extraSum)})" : ""}',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _generatingPdf ? null : () => _downloadPdf(snap, rep),
+                          icon: _generatingPdf
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.picture_as_pdf, size: 18),
+                          label: const Text('Скачать PDF'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final text = rep.buildShareableText(
+                              snap,
+                              selectedExtras: _selectedExtras,
+                            );
+                            await Clipboard.setData(ClipboardData(text: text));
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Текстовый отчёт скопирован (для Telegram/WhatsApp)'),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.copy_all, size: 18),
+                          label: const Text('Копировать текст'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
 
         // --- Таблица сверки пробегов по блокам ---
         Card(
@@ -161,7 +222,7 @@ class BuyerCheckTab extends StatelessWidget {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          'Скрутка: −${_fmtNum(rep.mileageDiscrepancyKm)} км',
+                          'Скрутка: −${PrePurchaseReport.formatNum(rep.mileageDiscrepancyKm)} км',
                           style: const TextStyle(
                             color: Color(0xFFF87171),
                             fontSize: 12,
@@ -180,13 +241,10 @@ class BuyerCheckTab extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            entry.key,
-                            style: const TextStyle(fontSize: 14),
-                          ),
+                          child: Text(entry.key, style: const TextStyle(fontSize: 14)),
                         ),
                         Text(
-                          '${_fmtNum(entry.value)} км',
+                          '${PrePurchaseReport.formatNum(entry.value)} км',
                           style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 15,
@@ -206,6 +264,48 @@ class BuyerCheckTab extends StatelessWidget {
                 }),
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // --- Интерактивный Калькулятор торга (доп. визуальный осмотр) ---
+        Card(
+          child: ExpansionTile(
+            leading: const Icon(Icons.calculate_outlined, color: Color(0xFFFBBF24)),
+            title: const Text(
+              'Калькулятор торга (отметьте дефекты при осмотре)',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+            subtitle: Text(
+              extraSum == 0
+                  ? 'Добавьте замечания по кузову/резине — они попадут в PDF-отчёт'
+                  : 'Добавлено к торгу: +${PrePurchaseReport.formatNum(extraSum)} ₽ (${_selectedExtras.length} п.)',
+              style: const TextStyle(fontSize: 12.5, color: Colors.white60),
+            ),
+            children: PrePurchaseReport.standardExtras.map((extra) {
+              final checked = _selectedExtraIds.contains(extra.id);
+              return CheckboxListTile(
+                value: checked,
+                onChanged: (val) {
+                  setState(() {
+                    if (val == true) {
+                      _selectedExtraIds.add(extra.id);
+                    } else {
+                      _selectedExtraIds.remove(extra.id);
+                    }
+                  });
+                },
+                title: Text(extra.title, style: const TextStyle(fontSize: 13.5)),
+                secondary: Text(
+                  '+${PrePurchaseReport.formatNum(extra.costRub)} ₽',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    color: Color(0xFFFBBF24),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              );
+            }).toList(),
           ),
         ),
         const SizedBox(height: 16),
@@ -256,15 +356,5 @@ class BuyerCheckTab extends StatelessWidget {
         }),
       ],
     );
-  }
-
-  static String _fmtNum(int n) {
-    final s = n.toString();
-    final out = StringBuffer();
-    for (var i = 0; i < s.length; i++) {
-      if (i > 0 && (s.length - i) % 3 == 0) out.write(' ');
-      out.write(s[i]);
-    }
-    return out.toString();
   }
 }

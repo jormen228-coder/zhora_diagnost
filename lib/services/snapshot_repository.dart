@@ -1,20 +1,62 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/ecu_module.dart';
 import '../models/vehicle_snapshot.dart';
 import '../transport/mock_vag_transport.dart';
 
-/// Локальный репозиторий снимков авто по VIN.
-/// Хранит историю сканирований для Дневника здоровья и Time Machine.
-/// (В продакшене поверх этого слоя подключается SQLite / Drift.)
+/// Локальный репозиторий снимков авто по VIN с постоянным сохранением в SharedPreferences.
+/// Хранит историю сканирований для Дневника здоровья, Гаража и Time Machine.
 class SnapshotRepository {
   SnapshotRepository() {
     _seedDemoHistory();
   }
 
+  static const String _storageKey = 'zhora_snapshots_v2';
   final Map<String, List<VehicleSnapshot>> _historyByVin = {};
+  bool _loaded = false;
+
+  Future<void> loadFromStorage() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_storageKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      decoded.forEach((vin, listRaw) {
+        final items = (listRaw as List<dynamic>)
+            .map((e) => VehicleSnapshot.fromJson(e as Map<String, dynamic>))
+            .toList();
+        if (items.isNotEmpty) {
+          _historyByVin[vin] = items;
+        }
+      });
+    } catch (_) {
+      // Если в хранилище старый/битый формат — оставляем демо-историю
+    }
+  }
+
+  Future<void> _saveToStorage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload = <String, dynamic>{};
+      _historyByVin.forEach((vin, list) {
+        // Ограничиваем до 25 последних снимков на VIN
+        final trimmed = list.length > 25 ? list.sublist(list.length - 25) : list;
+        payload[vin] = trimmed.map((s) => s.toJson()).toList();
+      });
+      await prefs.setString(_storageKey, jsonEncode(payload));
+    } catch (_) {
+      // Игнорируем сбой записи в окружении unit-тестов без мока плагина
+    }
+  }
 
   void addSnapshot(VehicleSnapshot snapshot) {
     final list = _historyByVin.putIfAbsent(snapshot.vin, () => []);
     list.add(snapshot);
+    _saveToStorage();
   }
 
   List<VehicleSnapshot> historyForVin(String vin) {
@@ -27,12 +69,11 @@ class SnapshotRepository {
     return list.last;
   }
 
-  /// Заполняет реалистичную историю прошлых сканирований для демонстрации
-  /// графиков деградации в «Дневнике здоровья» и бэкапов в «Time Machine».
+  List<String> get knownVins => _historyByVin.keys.toList(growable: false);
+
   void _seedDemoHistory() {
     final now = DateTime.now();
 
-    // История для VW Tiguan (показывает, как постепенно тянулась цепь и садилось сцепление)
     _historyByVin[MockVagScenario.rolledBackTiguan.vin] = [
       _buildHistoricalPoint(
         id: 'seed_tiguan_1',
@@ -46,6 +87,7 @@ class SnapshotRepository {
         overheats: 1,
         batteryV: 12.5,
         clusterCoding: '07A502082B80000801886A0110000000',
+        bcmCoding: '00001846C24100FB4BA44000B11C0728100A00000000',
         note: 'Автобэкап при первом подключении (Заводская кодировка)',
       ),
       _buildHistoricalPoint(
@@ -60,11 +102,11 @@ class SnapshotRepository {
         overheats: 2,
         batteryV: 12.2,
         clusterCoding: '07A502082B80000801886A0110000000',
+        bcmCoding: '00001846C24100FB4BA44000B11C0728100A00000000',
         note: 'Плановое ТО',
       ),
     ];
 
-    // История для Skoda Octavia A7
     _historyByVin[MockVagScenario.weakBatteryOctavia.vin] = [
       _buildHistoricalPoint(
         id: 'seed_octavia_1',
@@ -77,7 +119,8 @@ class SnapshotRepository {
         clutch2Pct: 79,
         overheats: 0,
         batteryV: 12.5,
-        clusterCoding: '07A400082B80000801882A0110000000',
+        clusterCoding: '07A502082B80000801886A0110000000',
+        bcmCoding: '00001846C24100FB4BA44000B11C0728100A00000000',
         note: 'Автобэкап при первом подключении',
       ),
       _buildHistoricalPoint(
@@ -91,12 +134,12 @@ class SnapshotRepository {
         clutch2Pct: 75,
         overheats: 0,
         batteryV: 12.1,
-        clusterCoding: '07A400082B80000801882A0110000000',
+        clusterCoding: '07A502082B80000801886A0110000000',
+        bcmCoding: '00001846C24100FB4BA44000B11C0728100A00000000',
         note: 'Осенняя проверка',
       ),
     ];
 
-    // История для Audi A4 B9
     _historyByVin[MockVagScenario.cleanAudiA4.vin] = [
       _buildHistoricalPoint(
         id: 'seed_audi_1',
@@ -109,8 +152,28 @@ class SnapshotRepository {
         clutch2Pct: 93,
         overheats: 0,
         batteryV: 12.7,
-        clusterCoding: '04A501C06880000801A0696010000000',
+        clusterCoding: '07A502082B80000801886A0110000000',
+        bcmCoding: '00001846C24100FB4BA44000B11C0728100A00000000',
         note: 'Автобэкап при первом подключении',
+      ),
+    ];
+
+    _historyByVin[MockVagScenario.passatDieselDpf.vin] = [
+      _buildHistoricalPoint(
+        id: 'seed_passat_1',
+        timestamp: now.subtract(const Duration(days: 200)),
+        vin: MockVagScenario.passatDieselDpf.vin,
+        label: MockVagScenario.passatDieselDpf.title,
+        mileageKm: 198000,
+        chainDeg: -1.5,
+        clutch1Pct: 65,
+        clutch2Pct: 68,
+        overheats: 0,
+        batteryV: 12.5,
+        clusterCoding: '07A502082B80000801886A0110000000',
+        bcmCoding: '00001846C24100FB4BA44000B11C0728100A00000000',
+        dpfSootG: 26.4,
+        note: 'Заводской бэкап (сажа 26.4 г)',
       ),
     ];
   }
@@ -127,9 +190,12 @@ class SnapshotRepository {
     required int overheats,
     required double batteryV,
     required String clusterCoding,
+    required String bcmCoding,
     required String note,
+    double? dpfSootG,
   }) {
     final clusterDef = VagEcuCatalog.byAddress('17')!;
+    final bcmDef = VagEcuCatalog.byAddress('09')!;
     final engineDef = VagEcuCatalog.byAddress('01')!;
     return VehicleSnapshot(
       id: id,
@@ -144,6 +210,13 @@ class SnapshotRepository {
           shortName: engineDef.shortName,
           reachable: true,
           mileageKm: mileageKm,
+        ),
+        ModuleScanResult(
+          address: bcmDef.address,
+          name: bcmDef.name,
+          shortName: bcmDef.shortName,
+          reachable: true,
+          longCodingHex: bcmCoding,
         ),
         ModuleScanResult(
           address: clusterDef.address,
@@ -162,6 +235,7 @@ class SnapshotRepository {
         dsgClutch2RemainingPct: clutch2Pct,
         dsgOverheatCount: overheats,
         injectorCorrectionMaxMg: 0.3,
+        dpfSootMassG: dpfSootG,
       ),
       note: note,
     );
