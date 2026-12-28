@@ -6,7 +6,10 @@ import '../models/ecu_module.dart';
 import '../models/vehicle_snapshot.dart';
 import '../protocol/elm327_adapter.dart';
 import '../protocol/vag_uds_client.dart';
+import '../services/cloud_backend_service.dart';
+import '../services/coding_safety_guard.dart';
 import '../services/coding_time_machine.dart';
+import '../services/crash_guard.dart';
 import '../services/garage_repository.dart';
 import '../services/live_data_service.dart';
 import '../services/pre_purchase_inspector.dart';
@@ -16,6 +19,7 @@ import '../transport/adapter_transport.dart';
 import '../transport/mock_vag_transport.dart';
 import '../transport/serial_transport.dart';
 import 'app_theme.dart';
+import 'widgets/account_security_sheet.dart';
 import 'widgets/apple_components.dart';
 import 'widgets/buyer_check_tab.dart';
 import 'widgets/garage_tab.dart';
@@ -30,10 +34,12 @@ class HomeShell extends StatefulWidget {
     super.key,
     required this.themeMode,
     required this.onToggleTheme,
+    this.cloudService,
   });
 
   final ThemeMode themeMode;
   final VoidCallback onToggleTheme;
+  final CloudBackendService? cloudService;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -41,6 +47,8 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   late final MockVagTransport _mockTransport;
+  late final CloudBackendService _cloudService;
+  late final bool _ownsCloudService;
   AdapterTransport? _hardwareTransport;
   late Elm327Adapter _adapter;
   late VagUdsClient _udsClient;
@@ -75,21 +83,64 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    _ownsCloudService = widget.cloudService == null;
+    _cloudService = widget.cloudService ?? CloudBackendService();
     _mockTransport = MockVagTransport(scenario: MockVagScenario.rolledBackTiguan);
     _adapter = Elm327Adapter(_mockTransport);
     _udsClient = VagUdsClient(_adapter);
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await CrashGuard.instance.load();
+      await _cloudService.loadSession();
+      CrashGuard.instance.setRemoteReporter((entry) async {
+        await _cloudService.uploadCrashReport(entry);
+      });
       await _repository.loadFromStorage();
       await _garageRepository.load();
       await _runAutoScan(note: 'Первичное сканирование');
+      if (_cloudService.isSignedIn) {
+        _syncCloudQuietly();
+      }
     });
   }
 
   @override
   void dispose() {
     _liveDataService.dispose();
+    if (_ownsCloudService) {
+      _cloudService.dispose();
+    }
     super.dispose();
+  }
+
+  Future<bool> _syncCloudQuietly() async {
+    if (!_cloudService.isSignedIn) return false;
+    final ok = await _cloudService.syncAll(
+      garage: _garageRepository,
+      snapshots: _repository,
+      crashGuard: CrashGuard.instance,
+    );
+    if (mounted) setState(() {});
+    return ok;
+  }
+
+  void _openAccountSecuritySheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppPalette.of(context).bg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => AccountSecuritySheet(
+        cloud: _cloudService,
+        crashGuard: CrashGuard.instance,
+        onSyncNow: _syncCloudQuietly,
+        onStateChanged: () {
+          if (mounted) setState(() {});
+        },
+      ),
+    );
   }
 
   Future<void> _switchScenario(MockVagScenario scenario) async {
@@ -141,7 +192,11 @@ class _HomeShellState extends State<HomeShell> {
       );
       if (!mounted) return;
       setState(() => _currentSnapshot = snapshot);
-    } catch (e) {
+      if (_cloudService.isSignedIn) {
+        _syncCloudQuietly();
+      }
+    } catch (e, st) {
+      CrashGuard.instance.recordError(e, st, contextLabel: 'auto_scan');
       if (!mounted) return;
       showAppleSnackBar(context, 'Ошибка: $e');
     } finally {
@@ -200,6 +255,34 @@ class _HomeShellState extends State<HomeShell> {
     required String note,
   }) async {
     if (_isBusy) return;
+    final currentSnap = _currentSnapshot;
+    if (currentSnap != null) {
+      final safety = CodingSafetyGuard.evaluateWrite(
+        currentSnapshot: currentSnap,
+        history: _repository.historyForVin(currentSnap.vin),
+        ecuAddress: ecuAddress,
+        newCodingHex: newCodingHex,
+        isHardwareAdapter: _isUsingHardware,
+      );
+      if (safety.isBlocked) {
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Защита ЭБУ: запись отменена'),
+            content: Text(safety.message),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Понятно'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+    }
+
     _liveDataService.stopStreaming();
     setState(() {
       _isBusy = true;
@@ -211,6 +294,8 @@ class _HomeShellState extends State<HomeShell> {
         ecuAddress: ecuAddress,
         codingHex: newCodingHex,
       );
+    } catch (e, st) {
+      CrashGuard.instance.recordError(e, st, contextLabel: 'write_coding');
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -607,7 +692,17 @@ class _HomeShellState extends State<HomeShell> {
       GarageTab(
         snapshot: snapshot,
         garage: _garageRepository,
-        onGarageChanged: () => setState(() {}),
+        onGarageChanged: () {
+          setState(() {});
+          if (_cloudService.isSignedIn) {
+            _syncCloudQuietly();
+          }
+        },
+        onServiceLogDeleted: (logId) {
+          if (_cloudService.isSignedIn) {
+            _cloudService.deleteServiceLogRemote(logId);
+          }
+        },
       ),
     ];
 
@@ -662,6 +757,21 @@ class _HomeShellState extends State<HomeShell> {
               ),
               if (!compact) ...[
                 Tooltip(
+                  message: 'Аккаунт и защита',
+                  child: IconButton(
+                    onPressed: _openAccountSecuritySheet,
+                    icon: Icon(
+                      _cloudService.isSignedIn ? Icons.cloud_done_outlined : Icons.shield_outlined,
+                      size: 20,
+                      color: _cloudService.syncState == CloudSyncState.offlineFallback
+                          ? p.warning
+                          : _cloudService.isSignedIn
+                              ? p.ok
+                              : null,
+                    ),
+                  ),
+                ),
+                Tooltip(
                   message: 'Гид подключения',
                   child: IconButton(
                     onPressed: _openOnboardingGuide,
@@ -690,11 +800,13 @@ class _HomeShellState extends State<HomeShell> {
                 PopupMenuButton<String>(
                   icon: const Icon(Icons.more_horiz, size: 22),
                   onSelected: (value) {
+                    if (value == 'account') _openAccountSecuritySheet();
                     if (value == 'adapter') _openAdapterPicker();
                     if (value == 'guide') _openOnboardingGuide();
                     if (value == 'console') _openUdsConsole();
                   },
                   itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'account', child: Text('Аккаунт и защита')),
                     PopupMenuItem(value: 'adapter', child: Text('Адаптер BLE / USB')),
                     PopupMenuItem(value: 'guide', child: Text('Гид подключения')),
                     PopupMenuItem(value: 'console', child: Text('Консоль UDS / HEX')),

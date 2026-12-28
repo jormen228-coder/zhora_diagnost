@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zhora_diagnost/main.dart';
@@ -8,12 +10,16 @@ import 'package:zhora_diagnost/models/vehicle_snapshot.dart';
 import 'package:zhora_diagnost/protocol/elm327_adapter.dart';
 import 'package:zhora_diagnost/protocol/vag_dtc_dictionary.dart';
 import 'package:zhora_diagnost/protocol/vag_uds_client.dart';
+import 'package:zhora_diagnost/services/cloud_backend_service.dart';
+import 'package:zhora_diagnost/services/coding_safety_guard.dart';
 import 'package:zhora_diagnost/services/coding_time_machine.dart';
+import 'package:zhora_diagnost/services/crash_guard.dart';
 import 'package:zhora_diagnost/services/garage_repository.dart';
 import 'package:zhora_diagnost/services/live_data_service.dart';
 import 'package:zhora_diagnost/services/pdf_report_generator.dart';
 import 'package:zhora_diagnost/services/pre_purchase_inspector.dart';
 import 'package:zhora_diagnost/services/root_cause_analyzer.dart';
+import 'package:zhora_diagnost/services/snapshot_repository.dart';
 import 'package:zhora_diagnost/transport/mock_vag_transport.dart';
 
 void main() {
@@ -510,5 +516,209 @@ void main() {
     await tester.tap(find.text('Удалить запись'));
     await tester.pumpAndSettle();
     expect(find.text('Замена свечей NGK'), findsNothing);
+  });
+
+  test('CodingSafetyGuard блокирует запись при АКБ < 11.8V на живом авто, битом HEX и чужом Part Number', () async {
+    final transport = MockVagTransport(scenario: MockVagScenario.weakBatteryOctavia);
+    final client = VagUdsClient(Elm327Adapter(transport));
+    final lowVoltSnap = await client.runAutoScan(vehicleLabel: transport.scenario.title);
+    final currentCoding = lowVoltSnap.codingsByModule['17']!;
+
+    // 1. Живой адаптер при АКБ 11.4 V -> жёсткая блокировка
+    final blockedVolt = CodingSafetyGuard.evaluateWrite(
+      currentSnapshot: lowVoltSnap,
+      history: [lowVoltSnap],
+      ecuAddress: '17',
+      newCodingHex: currentCoding,
+      isHardwareAdapter: true,
+    );
+    expect(blockedVolt.isBlocked, isTrue);
+    expect(blockedVolt.message, contains('11.8'));
+
+    // 2. Эмулятор при АКБ 11.4 V -> предупреждение (не блокирует демо)
+    final warnEmu = CodingSafetyGuard.evaluateWrite(
+      currentSnapshot: lowVoltSnap,
+      history: [lowVoltSnap],
+      ecuAddress: '17',
+      newCodingHex: currentCoding,
+      isHardwareAdapter: false,
+    );
+    expect(warnEmu.isBlocked, isFalse);
+    expect(warnEmu.hasWarning, isTrue);
+
+    // 3. Несовпадение длины HEX -> блокировка
+    final blockedLen = CodingSafetyGuard.evaluateWrite(
+      currentSnapshot: lowVoltSnap,
+      history: [lowVoltSnap],
+      ecuAddress: '17',
+      newCodingHex: 'AABB',
+      isHardwareAdapter: false,
+    );
+    expect(blockedLen.isBlocked, isTrue);
+
+    // 4. Несовпадение Part Number ЭБУ -> блокировка
+    final blockedPart = CodingSafetyGuard.evaluateWrite(
+      currentSnapshot: lowVoltSnap,
+      history: [lowVoltSnap],
+      ecuAddress: '17',
+      newCodingHex: currentCoding,
+      isHardwareAdapter: false,
+      sourcePartNumber: 'WRONG_PART_999',
+    );
+    expect(blockedPart.isBlocked, isTrue);
+
+    // 5. Нормальное напряжение (Audi 12.6 V) -> OK + контрольная сумма
+    final audiClient = VagUdsClient(Elm327Adapter(MockVagTransport(scenario: MockVagScenario.cleanAudiA4)));
+    final audiSnap = await audiClient.runAutoScan(vehicleLabel: 'Audi A4');
+    final okVerdict = CodingSafetyGuard.evaluateWrite(
+      currentSnapshot: audiSnap,
+      history: [audiSnap],
+      ecuAddress: '17',
+      newCodingHex: audiSnap.codingsByModule['17']!,
+      isHardwareAdapter: true,
+    );
+    expect(okVerdict.severity, CodingSafetySeverity.ok);
+    expect(okVerdict.checksum, isNotNull);
+    expect(okVerdict.checksum!.length, 8);
+  });
+
+  test('CrashGuard фиксирует, экспортирует и очищает журнал сбоев', () async {
+    SharedPreferences.setMockInitialValues({});
+    await CrashGuard.instance.clearLogs();
+    final entry = CrashGuard.instance.recordError(
+      StateError('Тестовый сбой ЭБУ'),
+      StackTrace.current,
+      contextLabel: 'unit_test',
+    );
+    expect(CrashGuard.instance.logs.length, 1);
+    expect(CrashGuard.instance.exportLogsText(), contains('Тестовый сбой ЭБУ'));
+    await CrashGuard.instance.markUploaded(entry.id);
+    expect(CrashGuard.instance.pendingUploads, isEmpty);
+    await CrashGuard.instance.clearLogs();
+    expect(CrashGuard.instance.logs, isEmpty);
+  });
+
+  test('CloudBackendService: Auth, RLS-синхронизация и безопасный Offline-First при падении БД', () async {
+    SharedPreferences.setMockInitialValues({});
+    var dbDown = false;
+    final upsertedTables = <String>[];
+
+    final mockHttp = MockClient((req) async {
+      if (dbDown) {
+        return http.Response('{"message":"Project paused"}', 503);
+      }
+      if (req.url.path.endsWith('/rest/v1/app_status')) {
+        return http.Response('[{"id":1,"min_version":"1.0.0","maintenance_mode":false}]', 200);
+      }
+      if (req.url.path.endsWith('/auth/v1/token')) {
+        return http.Response(
+          jsonEncode({
+            'access_token': 'jwt_test_token',
+            'refresh_token': 'refresh_test_token',
+            'expires_in': 3600,
+            'user': {'id': 'user-uuid-123', 'email': 'owner@vag.ru'},
+          }),
+          200,
+        );
+      }
+      if (req.url.path.endsWith('/auth/v1/logout')) {
+        return http.Response('', 204);
+      }
+      if (req.method == 'POST' && req.url.path.contains('/rest/v1/')) {
+        expect(req.headers['Authorization'], 'Bearer jwt_test_token');
+        upsertedTables.add(req.url.path.split('/').last);
+        return http.Response('', 201);
+      }
+      if (req.method == 'GET' && req.url.path.endsWith('/rest/v1/vehicles')) {
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode([
+              {
+                'vin': 'WAUZZZCLOUD999001',
+                'name': 'Облачный Audi Q5',
+                'engine_code': '2.0 TFSI',
+                'gearbox_code': 'DL382',
+                'plate_number': 'Е777КХ 77',
+                'last_oil_change_km': 40000,
+                'last_dsg_oil_change_km': 0,
+              },
+            ]),
+          ),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (req.method == 'GET' && req.url.path.contains('/rest/v1/')) {
+        return http.Response('[]', 200);
+      }
+      return http.Response('Not found', 404);
+    });
+
+    final cloud = CloudBackendService(
+      client: mockHttp,
+      baseUrl: 'https://test.supabase.co',
+      publishableKey: 'sb_publishable_test',
+    );
+
+    expect(await cloud.checkHealth(), isTrue);
+
+    final authRes = await cloud.signIn(email: 'owner@vag.ru', password: 'secret123');
+    expect(authRes.ok, isTrue);
+    expect(cloud.isSignedIn, isTrue);
+
+    final garage = GarageRepository();
+    garage.ensureVehicle(vin: 'WVGZZZLOCAL00001', defaultName: 'Локальный Tiguan', currentMileageKm: 95000);
+    final snaps = SnapshotRepository();
+
+    final synced = await cloud.syncAll(
+      garage: garage,
+      snapshots: snaps,
+      crashGuard: CrashGuard.instance,
+    );
+    expect(synced, isTrue);
+    expect(upsertedTables, containsAll(['vehicles', 'service_logs']));
+    // Облачный Audi Q5 смержился в локальный Гараж
+    expect(garage.vehicles.any((v) => v.vin == 'WAUZZZCLOUD999001'), isTrue);
+
+    // Имитируем паузу / падение БД (HTTP 503): приложение НЕ падает, переходит в offlineFallback
+    dbDown = true;
+    expect(await cloud.checkHealth(), isFalse);
+    final syncedWhileDown = await cloud.syncAll(
+      garage: garage,
+      snapshots: snaps,
+      crashGuard: CrashGuard.instance,
+    );
+    expect(syncedWhileDown, isFalse);
+    expect(cloud.syncState, CloudSyncState.offlineFallback);
+
+    await cloud.signOut();
+    expect(cloud.isSignedIn, isFalse);
+  });
+
+  testWidgets('Шторка «Аккаунт и защита» открывается, валидирует email и показывает статус защиты', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final offlineCloud = CloudBackendService(
+      client: MockClient((_) async => http.Response('{}', 503)),
+      baseUrl: 'https://test.supabase.co',
+      publishableKey: 'sb_publishable_test',
+    );
+    await tester.pumpWidget(ZhoraDiagnostApp(cloudService: offlineCloud));
+    await tester.pumpAndSettle(const Duration(milliseconds: 250));
+
+    await tester.tap(find.byIcon(Icons.shield_outlined));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Аккаунт и защита'), findsOneWidget);
+    expect(find.text('Изоляция БД (RLS)'), findsOneWidget);
+    expect(find.text('Защита ЭБУ (АКБ)'), findsOneWidget);
+    expect(find.text('Crash Guard'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'bad-email');
+    await tester.tap(find.text('Войти в облако'));
+    await tester.pumpAndSettle();
+    expect(find.text('Введите корректный email'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
   });
 }

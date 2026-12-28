@@ -13,11 +13,13 @@ class GarageTab extends StatefulWidget {
     required this.snapshot,
     required this.garage,
     required this.onGarageChanged,
+    this.onServiceLogDeleted,
   });
 
   final VehicleSnapshot? snapshot;
   final GarageRepository garage;
   final VoidCallback onGarageChanged;
+  final ValueChanged<String>? onServiceLogDeleted;
 
   @override
   State<GarageTab> createState() => _GarageTabState();
@@ -133,6 +135,7 @@ class _GarageTabState extends State<GarageTab> {
                 onPressed: () async {
                   Navigator.of(ctx).pop();
                   await widget.garage.removeServiceLog(car.vin, log.id);
+                  widget.onServiceLogDeleted?.call(log.id);
                   widget.onGarageChanged();
                   if (!mounted) return;
                   setState(() {});

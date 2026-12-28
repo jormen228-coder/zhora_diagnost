@@ -220,4 +220,37 @@ class GarageRepository {
     );
     await _save();
   }
+
+  /// Мягкое слияние облачного Гаража с локальными данными (Offline-First).
+  Future<void> mergeFromCloud({
+    required List<GarageVehicle> remoteVehicles,
+    required Map<String, List<ServiceLogEntry>> remoteLogsByVin,
+  }) async {
+    for (final rv in remoteVehicles) {
+      final local = _vehicles[rv.vin];
+      if (local == null) {
+        _vehicles[rv.vin] = rv;
+      } else {
+        final mergedLogsById = <String, ServiceLogEntry>{
+          for (final l in rv.serviceLogs) l.id: l,
+          for (final l in (remoteLogsByVin[rv.vin] ?? const <ServiceLogEntry>[])) l.id: l,
+          for (final l in local.serviceLogs) l.id: l,
+        };
+        final mergedLogs = mergedLogsById.values.toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+        _vehicles[rv.vin] = local.copyWith(
+          name: local.name.isNotEmpty ? local.name : rv.name,
+          plateNumber: local.plateNumber != 'Не указан' ? local.plateNumber : rv.plateNumber,
+          lastOilChangeKm: local.lastOilChangeKm > rv.lastOilChangeKm
+              ? local.lastOilChangeKm
+              : rv.lastOilChangeKm,
+          lastDsgOilChangeKm: local.lastDsgOilChangeKm > rv.lastDsgOilChangeKm
+              ? local.lastDsgOilChangeKm
+              : rv.lastDsgOilChangeKm,
+          serviceLogs: mergedLogs,
+        );
+      }
+    }
+    await _save();
+  }
 }

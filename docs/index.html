@@ -6,6 +6,8 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co blob: data:; worker-src 'self' blob:;">
   <meta name="description" content="Жора Диагност — VAG диагностика.">
   <meta name="robots" content="noindex, nofollow">
 
@@ -96,6 +98,6 @@
     // Страховка: если событие первого кадра не пришло в нестандартном браузере, убираем заставку
     setTimeout(hideZhoraSplash, 8000);
   </script>
-  <script src="flutter_bootstrap.js?v=8" async></script>
+  <script src="flutter_bootstrap.js?v=9" async></script>
 </body>
 </html>

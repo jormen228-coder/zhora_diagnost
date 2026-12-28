@@ -88,6 +88,32 @@ class SnapshotRepository {
 
   List<String> get knownVins => _historyByVin.keys.toList(growable: false);
 
+  /// Все реальные снимки пользователя (без встроенных демо-точек `seed_`), для синхронизации в облако.
+  List<VehicleSnapshot> get allUserSnapshots {
+    final result = <VehicleSnapshot>[];
+    for (final list in _historyByVin.values) {
+      for (final s in list) {
+        if (!s.id.startsWith('seed_')) {
+          result.add(s);
+        }
+      }
+    }
+    return result;
+  }
+
+  /// Мягко объединяет снимки из облака Supabase с локальной историей (по ID, без дублей).
+  Future<void> mergeFromCloud(List<VehicleSnapshot> remoteSnapshots) async {
+    for (final remote in remoteSnapshots) {
+      final list = _historyByVin.putIfAbsent(remote.vin, () => []);
+      final exists = list.any((s) => s.id == remote.id);
+      if (!exists) {
+        list.add(remote);
+        list.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      }
+    }
+    await _saveToStorage();
+  }
+
   void _seedDemoHistory() {
     final now = DateTime.now();
 
