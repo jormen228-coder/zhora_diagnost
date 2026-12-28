@@ -28,74 +28,99 @@ class LiveDataTab extends StatelessWidget {
     final latest = liveService.latest;
     final buffer = liveService.buffer;
 
+    final narrow = MediaQuery.of(context).size.width < 460;
+    final controls = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        FilledButton(
+          onPressed: onToggleStream,
+          child: Text(liveService.isStreaming ? 'Стоп' : 'Старт'),
+        ),
+        OutlinedButton(
+          onPressed: liveService.isStreaming ? onToggleRecord : null,
+          child: Text(liveService.isRecording ? 'Стоп лог' : 'Лог'),
+        ),
+        OutlinedButton(
+          onPressed: buffer.isEmpty
+              ? null
+              : () async {
+                  final csv = liveService.exportCsv(
+                    vehicleLabel: snapshot?.vehicleLabel,
+                    vin: snapshot?.vin,
+                  );
+                  await Clipboard.setData(ClipboardData(text: csv));
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('CSV-лог скопирован')),
+                  );
+                },
+          child: const Text('CSV'),
+        ),
+      ],
+    );
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Датчики',
-                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
-                  ),
-                  Text(
-                    liveService.isRecording
-                        ? 'Запись: ${liveService.recordedSession.length} кадров'
-                        : liveService.isStreaming
-                            ? 'Онлайн'
-                            : 'Нажмите «Старт»',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: liveService.isRecording ? p.danger : p.textMuted,
+        if (narrow) ...[
+          const Text(
+            'Датчики',
+            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
+          ),
+          Text(
+            liveService.isRecording
+                ? 'Запись: ${liveService.recordedSession.length} кадров'
+                : liveService.isStreaming
+                    ? 'Онлайн'
+                    : 'Нажмите «Старт»',
+            style: TextStyle(
+              fontSize: 13,
+              color: liveService.isRecording ? p.danger : p.textMuted,
+            ),
+          ),
+          const SizedBox(height: 12),
+          controls,
+        ] else
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Датчики',
+                      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
                     ),
-                  ),
-                ],
+                    Text(
+                      liveService.isRecording
+                          ? 'Запись: ${liveService.recordedSession.length} кадров'
+                          : liveService.isStreaming
+                              ? 'Онлайн'
+                              : 'Нажмите «Старт»',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: liveService.isRecording ? p.danger : p.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                FilledButton(
-                  onPressed: onToggleStream,
-                  child: Text(liveService.isStreaming ? 'Стоп' : 'Старт'),
-                ),
-                OutlinedButton(
-                  onPressed: liveService.isStreaming ? onToggleRecord : null,
-                  child: Text(liveService.isRecording ? 'Стоп лог' : 'Лог'),
-                ),
-                OutlinedButton(
-                  onPressed: buffer.isEmpty
-                      ? null
-                      : () async {
-                          final csv = liveService.exportCsv(
-                            vehicleLabel: snapshot?.vehicleLabel,
-                            vin: snapshot?.vin,
-                          );
-                          await Clipboard.setData(ClipboardData(text: csv));
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('CSV-лог скопирован')),
-                          );
-                        },
-                  child: const Text('CSV'),
-                ),
-              ],
-            ),
-          ],
-        ),
+              controls,
+            ],
+          ),
         const SizedBox(height: 16),
 
-        // --- Чистая сетка показателей ---
-        GridView.count(
-          crossAxisCount: MediaQuery.of(context).size.width >= 600 ? 3 : 2,
+        // --- Чистая сетка показателей с фиксированной высотой (без переполнений) ---
+        GridView(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: MediaQuery.of(context).size.width >= 600 ? 3 : 2,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            mainAxisExtent: 78,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 10,
-          mainAxisSpacing: 10,
-          childAspectRatio: 2.05,
           children: [
             AppleStatCard(
               label: 'Обороты',

@@ -582,9 +582,9 @@ class _HomeShellState extends State<HomeShell> {
     const navItems = [
       (Icons.radar_outlined, Icons.radar, 'Скан'),
       (Icons.speed_outlined, Icons.speed, 'Датчики'),
-      (Icons.verified_user_outlined, Icons.verified_user, 'Подборщик'),
+      (Icons.verified_user_outlined, Icons.verified_user, 'Подбор'),
       (Icons.favorite_border, Icons.favorite, 'Здоровье'),
-      (Icons.tune_outlined, Icons.tune, 'Кодировки'),
+      (Icons.tune_outlined, Icons.tune, 'Кодинг'),
       (Icons.directions_car_outlined, Icons.directions_car, 'Гараж'),
     ];
 
@@ -793,26 +793,32 @@ class _HomeShellState extends State<HomeShell> {
           ),
           bottomNavigationBar: wide
               ? null
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Divider(height: 0.6, thickness: 0.6, color: p.separator),
-                    NavigationBar(
-                      height: 64,
-                      selectedIndex: _selectedTab,
-                      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                      onDestinationSelected: (i) => setState(() => _selectedTab = i),
-                      destinations: navItems
-                          .map(
-                            (e) => NavigationDestination(
-                              icon: Icon(e.$1, size: 22),
-                              selectedIcon: Icon(e.$2, size: 22, color: p.accent),
-                              label: e.$3,
-                            ),
-                          )
-                          .toList(),
+              : Container(
+                  color: p.barBg,
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Divider(height: 0.6, thickness: 0.6, color: p.separator),
+                        NavigationBar(
+                          height: 62,
+                          selectedIndex: _selectedTab,
+                          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                          onDestinationSelected: (i) => setState(() => _selectedTab = i),
+                          destinations: navItems
+                              .map(
+                                (e) => NavigationDestination(
+                                  icon: Icon(e.$1, size: 21),
+                                  selectedIcon: Icon(e.$2, size: 21, color: p.accent),
+                                  label: e.$3,
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
         );
       },

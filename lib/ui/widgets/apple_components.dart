@@ -84,7 +84,67 @@ class AppleGroupedCard extends StatelessWidget {
   }
 }
 
+/// Безопасная строка «Ключ — Значение» в стиле iOS Settings.
+/// Исключает наложение и вертикальное сжатие букв на узких мобильных экранах (320–375px).
+class AppleKeyValueRow extends StatelessWidget {
+  const AppleKeyValueRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.valueColor,
+    this.monospaceValue = false,
+    this.showChevron = false,
+    this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final Color? valueColor;
+  final bool monospaceValue;
+  final bool showChevron;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 14.5, color: p.textPrimary),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: monospaceValue ? 'monospace' : null,
+                fontSize: monospaceValue ? 13 : 14,
+                fontWeight: FontWeight.w500,
+                color: valueColor ?? p.textMuted,
+              ),
+            ),
+          ),
+          if (showChevron) ...[
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right, size: 18, color: p.textFaint),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return InkWell(onTap: onTap, child: row);
+  }
+}
+
 /// Чистый блок ключевой метрики в стиле Apple Health (крупная цифра + тихая подпись).
+/// Использует FittedBox, чтобы крупные числа никогда не вылезали за границы на узких экранах.
 class AppleStatCard extends StatelessWidget {
   const AppleStatCard({
     super.key,
@@ -103,7 +163,7 @@ class AppleStatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppPalette.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
         color: p.card,
         borderRadius: BorderRadius.circular(16),
@@ -115,32 +175,37 @@ class AppleStatCard extends StatelessWidget {
         children: [
           Text(
             label,
-            style: TextStyle(fontSize: 12, color: p.textMuted),
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: p.textMuted),
           ),
           const SizedBox(height: 4),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.5,
-                  color: valueColor ?? p.textPrimary,
-                ),
-              ),
-              if (unit != null) ...[
-                const SizedBox(width: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
                 Text(
-                  unit!,
-                  style: TextStyle(fontSize: 12, color: p.textFaint),
+                  value,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.5,
+                    color: valueColor ?? p.textPrimary,
+                  ),
                 ),
+                if (unit != null) ...[
+                  const SizedBox(width: 3),
+                  Text(
+                    unit!,
+                    style: TextStyle(fontSize: 12, color: p.textFaint),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ),
@@ -169,6 +234,9 @@ class AppleStatusPill extends StatelessWidget {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w600,

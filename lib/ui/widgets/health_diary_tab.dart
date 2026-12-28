@@ -14,6 +14,18 @@ class HealthDiaryTab extends StatelessWidget {
   final VehicleSnapshot? snapshot;
   final List<VehicleSnapshot> history;
 
+  /// Оставляет не более 1 последней точки на каждую календарную дату (и макс. 6 точек),
+  /// чтобы ось X и подписи значений никогда не склеивались на мобильном экране.
+  List<VehicleSnapshot> _chartSnapshots(List<VehicleSnapshot> source) {
+    final byDate = <String, VehicleSnapshot>{};
+    for (final s in source) {
+      byDate[_shortDate(s.timestamp)] = s;
+    }
+    final unique = byDate.values.toList();
+    if (unique.length <= 6) return unique;
+    return unique.sublist(unique.length - 6);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AppPalette.of(context);
@@ -22,17 +34,21 @@ class HealthDiaryTab extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final chainPoints = history
+    final series = _chartSnapshots(history);
+
+    final chainPoints = series
         .map((s) => _ChartPoint(
               label: _shortDate(s.timestamp),
               value: s.metrics.chainPhaseAngleDeg.abs(),
+              displayText: '${s.metrics.chainPhaseAngleDeg.toStringAsFixed(1)}°',
             ))
         .toList();
 
-    final clutchPoints = history
+    final clutchPoints = series
         .map((s) => _ChartPoint(
               label: _shortDate(s.timestamp),
               value: s.metrics.dsgClutch1RemainingPct.toDouble(),
+              displayText: '${s.metrics.dsgClutch1RemainingPct}%',
             ))
         .toList();
 
@@ -41,7 +57,7 @@ class HealthDiaryTab extends StatelessWidget {
         ? 'Порог −4.5° пройден — нужна замена'
         : chainAngle <= -3.5
             ? 'Запас ~10–15 тыс. км'
-            : 'В норме';
+            : 'В норме (допуск до −4.5°)';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
@@ -84,18 +100,18 @@ class HealthDiaryTab extends StatelessWidget {
                 Text(chainHint, style: TextStyle(fontSize: 12.5, color: p.textMuted)),
                 const SizedBox(height: 12),
                 SizedBox(
-                  height: 140,
+                  height: 156,
                   width: double.infinity,
                   child: CustomPaint(
                     painter: _TrendChartPainter(
                       palette: p,
                       points: chainPoints,
                       minY: 0,
-                      maxY: 6.0,
+                      maxY: 6.2,
                       thresholdY: 4.5,
+                      thresholdLabel: '−4.5°',
                       lineColor: p.warning,
                       thresholdColor: p.danger,
-                      unitSuffix: '°',
                     ),
                   ),
                 ),
@@ -135,7 +151,7 @@ class HealthDiaryTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
-                  height: 140,
+                  height: 156,
                   width: double.infinity,
                   child: CustomPaint(
                     painter: _TrendChartPainter(
@@ -144,9 +160,9 @@ class HealthDiaryTab extends StatelessWidget {
                       minY: 0,
                       maxY: 100,
                       thresholdY: 40,
+                      thresholdLabel: '40%',
                       lineColor: p.accent,
                       thresholdColor: p.danger,
-                      unitSuffix: '%',
                     ),
                   ),
                 ),
@@ -204,12 +220,14 @@ class HealthDiaryTab extends StatelessWidget {
 
         const AppleSectionHeader(title: 'История снимков'),
         AppleGroupedCard(
-          children: history.reversed.map((item) {
+          children: history.reversed.take(10).map((item) {
             return ListTile(
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
               title: Text(
                 item.note ?? 'Снимок',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
               ),
               subtitle: Text(
@@ -236,9 +254,15 @@ class HealthDiaryTab extends StatelessWidget {
 }
 
 class _ChartPoint {
-  const _ChartPoint({required this.label, required this.value});
+  const _ChartPoint({
+    required this.label,
+    required this.value,
+    required this.displayText,
+  });
+
   final String label;
   final double value;
+  final String displayText;
 }
 
 class _TrendChartPainter extends CustomPainter {
@@ -248,9 +272,9 @@ class _TrendChartPainter extends CustomPainter {
     required this.minY,
     required this.maxY,
     required this.thresholdY,
+    required this.thresholdLabel,
     required this.lineColor,
     required this.thresholdColor,
-    required this.unitSuffix,
   });
 
   final AppPalette palette;
@@ -258,18 +282,18 @@ class _TrendChartPainter extends CustomPainter {
   final double minY;
   final double maxY;
   final double thresholdY;
+  final String thresholdLabel;
   final Color lineColor;
   final Color thresholdColor;
-  final String unitSuffix;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty) return;
 
-    const leftPad = 34.0;
-    const rightPad = 14.0;
-    const topPad = 14.0;
-    const bottomPad = 22.0;
+    const leftPad = 40.0;
+    const rightPad = 16.0;
+    const topPad = 20.0;
+    const bottomPad = 24.0;
     final chartW = size.width - leftPad - rightPad;
     final chartH = size.height - topPad - bottomPad;
 
@@ -319,40 +343,55 @@ class _TrendChartPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
+    // Рисуем точки и подписи с проверкой минимального горизонтального зазора (без наложений!)
     final dotPaint = Paint()..color = lineColor;
+    double lastValueX = -999;
+    double lastDateX = -999;
+
     for (var i = 0; i < offsets.length; i++) {
-      canvas.drawCircle(offsets[i], 4.0, dotPaint);
-      _drawText(
-        canvas,
-        '${points[i].value.toStringAsFixed(points[i].value < 10 ? 1 : 0)}$unitSuffix',
-        Offset(offsets[i].dx - 12, offsets[i].dy - 17),
-        palette.textPrimary,
-        10,
-      );
-      _drawText(
-        canvas,
-        points[i].label,
-        Offset(offsets[i].dx - 18, size.height - 15),
-        palette.textFaint,
-        10,
-      );
+      final pt = offsets[i];
+      canvas.drawCircle(pt, 4.0, dotPaint);
+
+      final isEdge = i == 0 || i == offsets.length - 1;
+      if (isEdge || (pt.dx - lastValueX) >= 42) {
+        final valTp = _layoutText(points[i].displayText, palette.textPrimary, 10.5, bold: true);
+        final drawX = (pt.dx - valTp.width / 2).clamp(leftPad, size.width - rightPad - valTp.width);
+        // Если подпись сверху попадает на красную линию порога или за верхний край — ставим её под точкой
+        final aboveY = pt.dy - valTp.height - 6;
+        final hitsThreshold = (aboveY <= thY + 3 && aboveY + valTp.height >= thY - 3);
+        final drawY = (aboveY < 2 || hitsThreshold) ? (pt.dy + 7) : aboveY;
+        valTp.paint(canvas, Offset(drawX, drawY));
+        lastValueX = pt.dx;
+      }
+
+      if (isEdge || (pt.dx - lastDateX) >= 62) {
+        // Пропускаем предпоследнюю дату, если она слишком близко к последней
+        final tooCloseToLast = i != offsets.length - 1 && (offsets.last.dx - pt.dx) < 58;
+        if (!tooCloseToLast) {
+          final dateTp = _layoutText(points[i].label, palette.textFaint, 10);
+          final drawX = (pt.dx - dateTp.width / 2).clamp(leftPad, size.width - rightPad - dateTp.width);
+          dateTp.paint(canvas, Offset(drawX, size.height - 16));
+          lastDateX = pt.dx;
+        }
+      }
     }
 
-    _drawText(
-      canvas,
-      '${thresholdY.toStringAsFixed(thresholdY < 10 ? 1 : 0)}$unitSuffix',
-      Offset(2, thY - 6),
-      thresholdColor,
-      10,
-    );
+    final thTp = _layoutText(thresholdLabel, thresholdColor, 10, bold: true);
+    thTp.paint(canvas, Offset(2, (thY - thTp.height / 2).clamp(0, size.height - 20)));
   }
 
-  void _drawText(Canvas canvas, String text, Offset pos, Color color, double size) {
-    final tp = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(color: color, fontSize: size)),
+  TextPainter _layoutText(String text, Color color, double size, {bool bold = false}) {
+    return TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: size,
+          fontWeight: bold ? FontWeight.w600 : FontWeight.normal,
+        ),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
-    tp.paint(canvas, pos);
   }
 
   @override

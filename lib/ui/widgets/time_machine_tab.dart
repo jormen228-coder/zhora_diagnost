@@ -181,9 +181,7 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
               ),
               subtitle: Text(
                 feature.description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: p.textMuted),
+                style: TextStyle(fontSize: 12.5, height: 1.35, color: p.textMuted),
               ),
             );
           }).toList(),

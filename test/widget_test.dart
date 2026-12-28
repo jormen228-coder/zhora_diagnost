@@ -279,15 +279,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Наддув: запрос и факт'), findsOneWidget);
 
-    await tester.tap(find.text('Подборщик'));
+    await tester.tap(find.text('Подбор'));
     await tester.pumpAndSettle();
-    expect(find.text('Скачать PDF'), findsOneWidget);
+    expect(find.text('PDF'), findsOneWidget);
 
     await tester.tap(find.text('Здоровье'));
     await tester.pumpAndSettle();
     expect(find.text('Цепь ГРМ'), findsOneWidget);
 
-    await tester.tap(find.text('Кодировки'));
+    await tester.tap(find.text('Кодинг'));
     await tester.pumpAndSettle();
     expect(find.text('Тест стрелок при запуске (Staging)'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Экспертные инструменты'), 250);
@@ -296,5 +296,28 @@ void main() {
     await tester.tap(find.text('Гараж'));
     await tester.pumpAndSettle();
     expect(find.text('Напоминания ТО'), findsOneWidget);
+  });
+
+  testWidgets('Мобильный экран 375x812 (iPhone): все 6 вкладок рендерятся без переполнений', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const ZhoraDiagnostApp());
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+
+    // На мобильном экране меню ⋯ вместо лишних иконок в шапке
+    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+
+    for (final tab in ['Датчики', 'Подбор', 'Здоровье', 'Кодинг', 'Гараж', 'Скан']) {
+      await tester.tap(
+        find.descendant(of: find.byType(NavigationBar), matching: find.text(tab)),
+      );
+      await tester.pumpAndSettle();
+    }
   });
 }

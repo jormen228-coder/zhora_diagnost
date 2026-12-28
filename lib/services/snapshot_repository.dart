@@ -55,6 +55,21 @@ class SnapshotRepository {
 
   void addSnapshot(VehicleSnapshot snapshot) {
     final list = _historyByVin.putIfAbsent(snapshot.vin, () => []);
+    // Не плодим дубликаты при перезагрузке страницы, если авто-скан совпадает с последним снимком
+    if (list.isNotEmpty) {
+      final last = list.last;
+      final sameDay = last.timestamp.year == snapshot.timestamp.year &&
+          last.timestamp.month == snapshot.timestamp.month &&
+          last.timestamp.day == snapshot.timestamp.day;
+      final sameState = last.allDtcs.length == snapshot.allDtcs.length &&
+          last.codingsByModule['17'] == snapshot.codingsByModule['17'] &&
+          last.codingsByModule['09'] == snapshot.codingsByModule['09'];
+      if (sameDay && sameState && (snapshot.note == null || snapshot.note == 'Первичное сканирование')) {
+        list[list.length - 1] = snapshot;
+        _saveToStorage();
+        return;
+      }
+    }
     list.add(snapshot);
     _saveToStorage();
   }

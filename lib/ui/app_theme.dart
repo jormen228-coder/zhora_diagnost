@@ -167,6 +167,15 @@ class AppThemeConfig {
         surfaceTintColor: Colors.transparent,
         indicatorColor: p.accent.withValues(alpha: 0.12),
         elevation: 0,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 10.5,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? p.accent : p.textMuted,
+            overflow: TextOverflow.ellipsis,
+          );
+        }),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -230,6 +239,15 @@ class AppThemeConfig {
         surfaceTintColor: Colors.transparent,
         indicatorColor: p.accent.withValues(alpha: 0.18),
         elevation: 0,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 10.5,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? p.accent : p.textMuted,
+            overflow: TextOverflow.ellipsis,
+          );
+        }),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(

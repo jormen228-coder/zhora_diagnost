@@ -125,19 +125,25 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     AppleStatusPill(label: shortVerdict, color: verdictColor),
-                    const Spacer(),
-                    Text(
-                      grandTotal == 0
-                          ? '0 ₽'
-                          : '~${PrePurchaseReport.formatNum(grandTotal)} ₽',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.5,
-                        color: p.textPrimary,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        grandTotal == 0
+                            ? '0 ₽'
+                            : '~${PrePurchaseReport.formatNum(grandTotal)} ₽',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.5,
+                          color: p.textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -165,7 +171,7 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
                             : const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                        label: const Text('Скачать PDF'),
+                        label: const Text('PDF'),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -207,24 +213,16 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
           children: rep.mileageTable.entries.map((entry) {
             final maxKm = rep.mileageTable.values.reduce((a, b) => a > b ? a : b);
             final suspicious = (maxKm - entry.value) > 2000;
-            return ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-              title: Text(entry.key, style: const TextStyle(fontSize: 14.5)),
-              trailing: Text(
-                '${PrePurchaseReport.formatNum(entry.value)} км',
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w600,
-                  color: suspicious ? p.danger : p.textPrimary,
-                ),
-              ),
+            return AppleKeyValueRow(
+              label: entry.key,
+              value: '${PrePurchaseReport.formatNum(entry.value)} км',
+              monospaceValue: true,
+              valueColor: suspicious ? p.danger : p.textPrimary,
             );
           }).toList(),
         ),
 
-        // --- Ключевые проверки (коротко, детали по нажатию!) ---
+        // --- Ключевые проверки (заголовок на всю ширину + статус снизу — без сплющивания!) ---
         const AppleSectionHeader(title: 'Проверки'),
         AppleGroupedCard(
           children: rep.checks.map((c) {
@@ -234,24 +232,24 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
               CheckStatus.critical => p.danger,
             };
             return ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               leading: Container(
                 width: 9,
                 height: 9,
                 decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               ),
-              title: Text(c.title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    c.valueText,
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(Icons.chevron_right, size: 18, color: p.textFaint),
-                ],
+              title: Text(
+                c.title,
+                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  c.valueText,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color),
+                ),
+              ),
+              trailing: Icon(Icons.chevron_right, size: 18, color: p.textFaint),
               onTap: () => _showCheckDetails(c),
             );
           }).toList(),

@@ -60,38 +60,45 @@ class CarTopologyWidget extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Center(
-              child: SizedBox(
-                width: 332,
-                height: 320,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final w = constraints.maxWidth;
-                    final h = constraints.maxHeight;
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter: _CarSilhouettePainter(
-                              palette: p,
-                              definitions: VagEcuCatalog.standardModules,
+            LayoutBuilder(
+              builder: (context, outer) {
+                final canvasW = outer.maxWidth.clamp(260.0, 332.0);
+                final pillW = canvasW < 310 ? 78.0 : 88.0;
+                return Center(
+                  child: SizedBox(
+                    width: canvasW,
+                    height: 320,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final w = constraints.maxWidth;
+                        final h = constraints.maxHeight;
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Positioned.fill(
+                              child: CustomPaint(
+                                painter: _CarSilhouettePainter(
+                                  palette: p,
+                                  definitions: VagEcuCatalog.standardModules,
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                        for (final def in VagEcuCatalog.standardModules)
-                          _buildNode(
-                            p: p,
-                            def: def,
-                            result: byAddr[def.address],
-                            x: def.mapX * w,
-                            y: def.mapY * h,
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ),
+                            for (final def in VagEcuCatalog.standardModules)
+                              _buildNode(
+                                p: p,
+                                def: def,
+                                result: byAddr[def.address],
+                                x: def.mapX * w,
+                                y: def.mapY * h,
+                                pillWidth: pillW,
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                );
+              },
             ),
           ],
         ),
@@ -105,6 +112,7 @@ class CarTopologyWidget extends StatelessWidget {
     required ModuleScanResult? result,
     required double x,
     required double y,
+    required double pillWidth,
   }) {
     final isSelected = selectedAddress == def.address;
     final Color statusColor;
@@ -121,7 +129,7 @@ class CarTopologyWidget extends StatelessWidget {
     final faultCount = result?.dtcs.length ?? 0;
 
     return Positioned(
-      left: x - 45,
+      left: x - (pillWidth / 2),
       top: y - 15,
       child: Tooltip(
         message: '${def.address} ${def.shortName} • ${faultCount == 0 ? "OK" : "Ошибок: $faultCount"}',
@@ -130,8 +138,8 @@ class CarTopologyWidget extends StatelessWidget {
           onTap: () => onSelectModule(isSelected ? null : def.address),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            width: 90,
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+            width: pillWidth,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
             decoration: BoxDecoration(
               color: isSelected ? p.accent : p.nodeBg,
               borderRadius: BorderRadius.circular(16),

@@ -171,35 +171,25 @@ class _GarageTabState extends State<GarageTab> {
 
         AppleGroupedCard(
           children: [
-            ListTile(
-              dense: true,
-              title: const Text('Автомобиль', style: TextStyle(fontSize: 14)),
-              trailing: Text(car.name, style: TextStyle(fontSize: 13.5, color: p.textMuted)),
+            AppleKeyValueRow(
+              label: 'Автомобиль',
+              value: car.name,
             ),
-            ListTile(
-              dense: true,
-              title: const Text('VIN', style: TextStyle(fontSize: 14)),
-              trailing: Text(car.vin, style: TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: p.textMuted)),
+            AppleKeyValueRow(
+              label: 'VIN',
+              value: car.vin,
+              monospaceValue: true,
             ),
-            ListTile(
-              dense: true,
-              title: const Text('Пробег', style: TextStyle(fontSize: 14)),
-              trailing: Text(
-                '${PrePurchaseReport.formatNum(currentKm)} км',
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-              ),
+            AppleKeyValueRow(
+              label: 'Пробег',
+              value: '${PrePurchaseReport.formatNum(currentKm)} км',
+              valueColor: p.textPrimary,
             ),
-            ListTile(
-              dense: true,
-              title: const Text('Госномер', style: TextStyle(fontSize: 14)),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(car.plateNumber, style: TextStyle(fontSize: 14, color: p.accent)),
-                  const SizedBox(width: 4),
-                  Icon(Icons.chevron_right, size: 18, color: p.textFaint),
-                ],
-              ),
+            AppleKeyValueRow(
+              label: 'Госномер',
+              value: car.plateNumber,
+              valueColor: p.accent,
+              showChevron: true,
               onTap: () => _showEditPlateDialog(car),
             ),
           ],
