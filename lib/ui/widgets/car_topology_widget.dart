@@ -135,54 +135,51 @@ class CarTopologyWidget extends StatelessWidget {
       top: y - 15,
       child: Tooltip(
         message: '${def.address} ${def.shortName} • ${faultCount == 0 ? "OK" : "Ошибок: $faultCount"}',
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => onSelectModule(isSelected ? null : def.address),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: effectiveWidth,
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
-            decoration: BoxDecoration(
-              color: isSelected ? p.accent : p.nodeBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isSelected ? p.accent : p.cardBorder,
-                width: 0.8,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: p.isDark ? 0.25 : 0.06),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
+        child: Material(
+          color: isSelected ? p.accent : p.nodeBg,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: isSelected ? p.accent : p.cardBorder,
+              width: 0.8,
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: isSelected ? Colors.white : statusColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    def.shortName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w500,
-                      color: isSelected ? Colors.white : p.textPrimary,
+          ),
+          shadowColor: Colors.black.withValues(alpha: p.isDark ? 0.35 : 0.12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => onSelectModule(isSelected ? null : def.address),
+            child: Container(
+              width: effectiveWidth,
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: isSelected ? Colors.white : statusColor,
+                      shape: BoxShape.circle,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      def.shortName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                        color: isSelected ? Colors.white : p.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -55,9 +55,7 @@ class LiveDataTab extends StatelessWidget {
                         await Clipboard.setData(ClipboardData(text: csv));
                       } catch (_) {}
                       if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('CSV-лог скопирован')),
-                      );
+                      showAppleSnackBar(context, 'CSV-лог скопирован');
                     },
                     icon: const Icon(Icons.copy_outlined, size: 16),
                     label: const Text('Копировать'),
@@ -121,13 +119,12 @@ class LiveDataTab extends StatelessWidget {
                     await Clipboard.setData(ClipboardData(text: csv));
                   } catch (_) {}
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: const Text('CSV-лог скопирован'),
-                      action: SnackBarAction(
-                        label: 'Просмотр',
-                        onPressed: () => _showCsvPreview(context, csv),
-                      ),
+                  showAppleSnackBar(
+                    context,
+                    'CSV-лог скопирован',
+                    action: SnackBarAction(
+                      label: 'Просмотр',
+                      onPressed: () => _showCsvPreview(context, csv),
                     ),
                   );
                 },

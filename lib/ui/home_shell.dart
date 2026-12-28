@@ -143,9 +143,7 @@ class _HomeShellState extends State<HomeShell> {
       setState(() => _currentSnapshot = snapshot);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ошибка: $e')),
-      );
+      showAppleSnackBar(context, 'Ошибка: $e');
     } finally {
       if (mounted) {
         setState(() {
@@ -189,9 +187,7 @@ class _HomeShellState extends State<HomeShell> {
     try {
       final cleared = await _udsClient.clearAllDtcs();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ошибки сброшены ($cleared блоков)')),
-      );
+      showAppleSnackBar(context, 'Ошибки сброшены ($cleared блоков)');
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -221,14 +217,10 @@ class _HomeShellState extends State<HomeShell> {
 
     if (!mounted) return;
     if (ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Сохранено: $note')),
-      );
+      showAppleSnackBar(context, 'Сохранено: $note');
       await _runAutoScan(note: note);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Блок отклонил запись')),
-      );
+      showAppleSnackBar(context, 'Блок отклонил запись');
     }
   }
 
@@ -564,7 +556,7 @@ class _HomeShellState extends State<HomeShell> {
         udsClient: _udsClient,
         onShowMessage: (msg) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+          showAppleSnackBar(context, msg);
         },
       ),
     );

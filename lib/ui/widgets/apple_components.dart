@@ -2,6 +2,25 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_theme.dart';
 
+/// Показывает уведомление SnackBar, мгновенно заменяя предыдущее (без очереди задержек).
+void showAppleSnackBar(
+  BuildContext context,
+  String message, {
+  SnackBarAction? action,
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: action,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+}
+
 /// Минималистичный заголовок секции в стиле iOS / Apple Health.
 class AppleSectionHeader extends StatelessWidget {
   const AppleSectionHeader({

@@ -53,14 +53,10 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
         filename: 'zhora_diagnost_${snap.vin}.pdf',
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PDF-отчёт сформирован')),
-      );
+      showAppleSnackBar(context, 'PDF-отчёт сформирован');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ошибка PDF: $e')),
-      );
+      showAppleSnackBar(context, 'Ошибка PDF: $e');
     } finally {
       if (mounted) setState(() => _generatingPdf = false);
     }
@@ -97,9 +93,7 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                         await Clipboard.setData(ClipboardData(text: text));
                       } catch (_) {}
                       if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Отчёт скопирован')),
-                      );
+                      showAppleSnackBar(context, 'Отчёт скопирован');
                     },
                     icon: const Icon(Icons.copy_outlined, size: 16),
                     label: const Text('Копировать'),
@@ -261,13 +255,12 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                             await Clipboard.setData(ClipboardData(text: text));
                           } catch (_) {}
                           if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: const Text('Отчёт скопирован'),
-                              action: SnackBarAction(
-                                label: 'Открыть',
-                                onPressed: () => _showTextReportPreview(text),
-                              ),
+                          showAppleSnackBar(
+                            context,
+                            'Отчёт скопирован',
+                            action: SnackBarAction(
+                              label: 'Открыть',
+                              onPressed: () => _showTextReportPreview(text),
                             ),
                           );
                         },

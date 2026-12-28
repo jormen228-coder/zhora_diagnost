@@ -47,9 +47,7 @@ class _GarageTabState extends State<GarageTab> {
     widget.onGarageChanged();
     if (!mounted) return;
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Запись ТО добавлена')),
-    );
+    showAppleSnackBar(context, 'Запись ТО добавлена');
   }
 
   Future<void> _showRenameVehicleDialog(GarageVehicle car) async {
@@ -66,9 +64,7 @@ class _GarageTabState extends State<GarageTab> {
       widget.onGarageChanged();
       if (!mounted) return;
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Название автомобиля обновлено')),
-      );
+      showAppleSnackBar(context, 'Название автомобиля обновлено');
     }
   }
 
@@ -86,9 +82,7 @@ class _GarageTabState extends State<GarageTab> {
       widget.onGarageChanged();
       if (!mounted) return;
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Госномер обновлён')),
-      );
+      showAppleSnackBar(context, 'Госномер обновлён');
     }
   }
 
@@ -142,9 +136,7 @@ class _GarageTabState extends State<GarageTab> {
                   widget.onGarageChanged();
                   if (!mounted) return;
                   setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Запись ТО удалена')),
-                  );
+                  showAppleSnackBar(context, 'Запись ТО удалена');
                 },
                 icon: Icon(Icons.delete_outline, color: p.danger, size: 18),
                 label: Text('Удалить запись', style: TextStyle(color: p.danger)),
@@ -224,9 +216,7 @@ class _GarageTabState extends State<GarageTab> {
                   await Clipboard.setData(ClipboardData(text: car.vin));
                 } catch (_) {}
                 if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('VIN скопирован')),
-                );
+                showAppleSnackBar(context, 'VIN скопирован');
               },
             ),
             AppleKeyValueRow(

@@ -59,7 +59,7 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
       final res = await widget.onTestSecurityAccess(_selectedEcu, enteredPin);
       if (!mounted) return;
       setState(() => _lastSecurityResult = res);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.message)));
+      showAppleSnackBar(context, res.message);
     }
   }
 
@@ -243,9 +243,7 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                                       await Clipboard.setData(ClipboardData(text: currentCoding));
                                     } catch (_) {}
                                     if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('HEX блока $_selectedEcu скопирован')),
-                                    );
+                                    showAppleSnackBar(context, 'HEX блока $_selectedEcu скопирован');
                                   },
                           ),
                         ],

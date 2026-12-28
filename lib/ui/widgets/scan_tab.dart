@@ -176,9 +176,7 @@ class _ScanTabState extends State<ScanTab> {
                           await Clipboard.setData(ClipboardData(text: text.toString().trim()));
                         } catch (_) {}
                         if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Коды блока ${m.address} скопированы')),
-                        );
+                        showAppleSnackBar(context, 'Коды блока ${m.address} скопированы');
                       },
                     ),
                   IconButton(
