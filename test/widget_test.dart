@@ -319,5 +319,28 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    // Проверяем шторку ЭБУ (19 Gateway) на 375x812 — не должно быть наложений метаданных DTC
+    await tester.scrollUntilVisible(find.text('19'), 220);
+    await tester.ensureVisible(find.text('19'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('19'));
+    await tester.pumpAndSettle();
+    expect(find.text('19 Gateway'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+
+    // Проверяем шторку «Коробка DSG» в Подборе на 375x812
+    await tester.tap(
+      find.descendant(of: find.byType(NavigationBar), matching: find.text('Подбор')),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Коробка DSG (сцепления и перегревы)'), 220);
+    await tester.ensureVisible(find.text('Коробка DSG (сцепления и перегревы)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Коробка DSG (сцепления и перегревы)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
   });
 }

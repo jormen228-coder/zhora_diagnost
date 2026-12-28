@@ -74,9 +74,10 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                AppleStatusPill(label: item.valueText, color: color),
-                const Spacer(),
+                Flexible(child: AppleStatusPill(label: item.valueText, color: color)),
+                const SizedBox(width: 8),
                 IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(ctx).pop()),
               ],
             ),

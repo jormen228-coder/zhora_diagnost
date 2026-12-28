@@ -184,23 +184,30 @@ class _ScanTabState extends State<ScanTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               AppleStatusPill(label: d.code, color: sevColor),
-                              const SizedBox(width: 8),
                               Text(d.statusLabel, style: TextStyle(fontSize: 12, color: p.textFaint)),
-                              const Spacer(),
-                              if (d.estimatedRepairRub != null)
-                                Text(
-                                  d.estimatedRepairRub!,
-                                  style: TextStyle(fontSize: 12, color: p.textMuted),
-                                ),
                             ],
                           ),
                           const SizedBox(height: 6),
                           Text(d.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 4),
                           Text(d.description, style: TextStyle(fontSize: 13, color: p.textMuted)),
+                          if (d.estimatedRepairRub != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'Оценка: ${d.estimatedRepairRub!}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          ],
                           if (d.freezeFrame != null) ...[
                             const SizedBox(height: 6),
                             Text(

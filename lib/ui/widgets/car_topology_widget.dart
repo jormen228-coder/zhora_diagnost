@@ -63,7 +63,7 @@ class CarTopologyWidget extends StatelessWidget {
             LayoutBuilder(
               builder: (context, outer) {
                 final canvasW = outer.maxWidth.clamp(260.0, 332.0);
-                final pillW = canvasW < 310 ? 78.0 : 88.0;
+                final pillW = (canvasW * 0.285).clamp(80.0, 92.0);
                 return Center(
                   child: SizedBox(
                     width: canvasW,
@@ -128,8 +128,10 @@ class CarTopologyWidget extends StatelessWidget {
 
     final faultCount = result?.dtcs.length ?? 0;
 
+    final effectiveWidth = def.address == '01' ? pillWidth + 8 : pillWidth;
+
     return Positioned(
-      left: x - (pillWidth / 2),
+      left: x - (effectiveWidth / 2),
       top: y - 15,
       child: Tooltip(
         message: '${def.address} ${def.shortName} • ${faultCount == 0 ? "OK" : "Ошибок: $faultCount"}',
@@ -138,8 +140,8 @@ class CarTopologyWidget extends StatelessWidget {
           onTap: () => onSelectModule(isSelected ? null : def.address),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            width: pillWidth,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            width: effectiveWidth,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
             decoration: BoxDecoration(
               color: isSelected ? p.accent : p.nodeBg,
               borderRadius: BorderRadius.circular(16),
@@ -167,10 +169,11 @@ class CarTopologyWidget extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Flexible(
                   child: Text(
                     def.shortName,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 10.5,
