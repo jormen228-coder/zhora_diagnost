@@ -1,0 +1,30 @@
+{
+  "name": "zhora-diagnost",
+  "main": "cloudflare/src/worker.js",
+  "compatibility_date": "2026-12-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./docs",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "SUPABASE_URL": "https://oknwjwnzkgarvpadwljl.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_Q4tfqrHJnXfzc0IgMa4DuQ_PdhroK_i"
+  },
+  "triggers": {
+    "crons": ["0 8 */3 * *"]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  }
+}
