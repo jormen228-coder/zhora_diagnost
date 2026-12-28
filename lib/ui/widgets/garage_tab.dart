@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/vehicle_snapshot.dart';
@@ -24,98 +25,135 @@ class GarageTab extends StatefulWidget {
 
 class _GarageTabState extends State<GarageTab> {
   Future<void> _showAddServiceDialog(GarageVehicle car, int currentKm) async {
-    final titleCtrl = TextEditingController();
-    final kmCtrl = TextEditingController(text: '$currentKm');
-    final costCtrl = TextEditingController(text: '9500');
-    var isOil = false;
-    var isDsg = false;
-
-    final saved = await showDialog<bool>(
+    final result = await showDialog<({String title, int km, int cost, bool isOil, bool isDsg})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: const Text('Новая запись ТО'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(labelText: 'Работы (например: Масло + фильтры)'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: kmCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Пробег, км'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: costCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Сумма, ₽'),
-                ),
-                const SizedBox(height: 8),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: isOil,
-                  onChanged: (v) => setDlgState(() => isOil = v ?? false),
-                  title: const Text('Сбросить интервал масла ДВС'),
-                ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: isDsg,
-                  onChanged: (v) => setDlgState(() => isDsg = v ?? false),
-                  title: const Text('Сбросить интервал масла DSG'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Отмена')),
-            FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Сохранить')),
-          ],
-        ),
+      builder: (_) => _AddServiceDialog(initialKm: currentKm),
+    );
+    if (result == null) return;
+
+    final entry = ServiceLogEntry(
+      id: 'to_${DateTime.now().millisecondsSinceEpoch}',
+      date: DateTime.now(),
+      mileageKm: result.km,
+      title: result.title,
+      costRub: result.cost,
+    );
+    await widget.garage.addServiceLog(
+      car.vin,
+      entry,
+      isEngineOil: result.isOil,
+      isDsgOil: result.isDsg,
+    );
+    widget.onGarageChanged();
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Запись ТО добавлена')),
+    );
+  }
+
+  Future<void> _showRenameVehicleDialog(GarageVehicle car) async {
+    final nextName = await showDialog<String>(
+      context: context,
+      builder: (_) => _SingleTextDialog(
+        title: 'Название автомобиля',
+        initialValue: car.name,
+        hintText: 'Например: Мой VW Tiguan',
       ),
     );
-
-    if (saved == true && titleCtrl.text.trim().isNotEmpty) {
-      final entry = ServiceLogEntry(
-        id: 'to_${DateTime.now().millisecondsSinceEpoch}',
-        date: DateTime.now(),
-        mileageKm: int.tryParse(kmCtrl.text.trim()) ?? currentKm,
-        title: titleCtrl.text.trim(),
-        costRub: int.tryParse(costCtrl.text.trim()) ?? 0,
-      );
-      await widget.garage.addServiceLog(car.vin, entry, isEngineOil: isOil, isDsgOil: isDsg);
+    if (nextName != null && nextName.trim().isNotEmpty) {
+      await widget.garage.renameVehicle(car.vin, nextName.trim());
       widget.onGarageChanged();
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Название автомобиля обновлено')),
+      );
     }
   }
 
   Future<void> _showEditPlateDialog(GarageVehicle car) async {
-    final ctrl = TextEditingController(text: car.plateNumber == 'Не указан' ? '' : car.plateNumber);
-    final ok = await showDialog<bool>(
+    final plate = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Госномер'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(hintText: 'А777МР 77'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Отмена')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Сохранить')),
-        ],
+      builder: (_) => _SingleTextDialog(
+        title: 'Госномер',
+        initialValue: car.plateNumber == 'Не указан' ? '' : car.plateNumber,
+        hintText: 'А777МР 77',
       ),
     );
-    if (ok == true) {
-      await widget.garage.updatePlate(car.vin, ctrl.text);
+    if (plate != null) {
+      await widget.garage.updatePlate(car.vin, plate);
       widget.onGarageChanged();
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Госномер обновлён')),
+      );
     }
+  }
+
+  void _showServiceEntrySheet(GarageVehicle car, ServiceLogEntry log) {
+    final p = AppPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.bg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    log.title,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            AppleGroupedCard(
+              children: [
+                AppleKeyValueRow(label: 'Дата', value: log.date.toLocal().toString().substring(0, 10)),
+                AppleKeyValueRow(label: 'Пробег', value: '${PrePurchaseReport.formatNum(log.mileageKm)} км'),
+                AppleKeyValueRow(label: 'Сумма', value: '${PrePurchaseReport.formatNum(log.costRub)} ₽'),
+              ],
+            ),
+            if (log.notes != null && log.notes!.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(log.notes!, style: TextStyle(fontSize: 13.5, color: p.textMuted)),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  Navigator.of(ctx).pop();
+                  await widget.garage.removeServiceLog(car.vin, log.id);
+                  widget.onGarageChanged();
+                  if (!mounted) return;
+                  setState(() {});
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Запись ТО удалена')),
+                  );
+                },
+                icon: Icon(Icons.delete_outline, color: p.danger, size: 18),
+                label: Text('Удалить запись', style: TextStyle(color: p.danger)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -174,11 +212,22 @@ class _GarageTabState extends State<GarageTab> {
             AppleKeyValueRow(
               label: 'Автомобиль',
               value: car.name,
+              showChevron: true,
+              onTap: () => _showRenameVehicleDialog(car),
             ),
             AppleKeyValueRow(
               label: 'VIN',
               value: car.vin,
               monospaceValue: true,
+              onTap: () async {
+                try {
+                  await Clipboard.setData(ClipboardData(text: car.vin));
+                } catch (_) {}
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('VIN скопирован')),
+                );
+              },
             ),
             AppleKeyValueRow(
               label: 'Пробег',
@@ -226,22 +275,40 @@ class _GarageTabState extends State<GarageTab> {
         ),
 
         const AppleSectionHeader(title: 'Сервисная книжка'),
-        AppleGroupedCard(
-          children: car.serviceLogs.map((log) {
-            return ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-              title: Text(log.title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
-              subtitle: Text(
-                '${log.date.toLocal().toString().substring(0, 10)} • ${PrePurchaseReport.formatNum(log.mileageKm)} км',
-                style: TextStyle(fontSize: 12, color: p.textMuted),
+        if (car.serviceLogs.isEmpty)
+          AppleGroupedCard(
+            children: [
+              ListTile(
+                title: Text('Записей пока нет', style: TextStyle(fontSize: 14, color: p.textMuted)),
+                subtitle: Text('Нажмите «+ ТО», чтобы добавить обслуживание', style: TextStyle(fontSize: 12, color: p.textFaint)),
               ),
-              trailing: Text(
-                '${PrePurchaseReport.formatNum(log.costRub)} ₽',
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: p.textPrimary),
-              ),
-            );
-          }).toList(),
-        ),
+            ],
+          )
+        else
+          AppleGroupedCard(
+            children: car.serviceLogs.map((log) {
+              return ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                title: Text(log.title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
+                subtitle: Text(
+                  '${log.date.toLocal().toString().substring(0, 10)} • ${PrePurchaseReport.formatNum(log.mileageKm)} км',
+                  style: TextStyle(fontSize: 12, color: p.textMuted),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${PrePurchaseReport.formatNum(log.costRub)} ₽',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: p.textPrimary),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right, size: 18, color: p.textFaint),
+                  ],
+                ),
+                onTap: () => _showServiceEntrySheet(car, log),
+              );
+            }).toList(),
+          ),
       ],
     );
   }
@@ -283,6 +350,160 @@ class _MaintenanceBar extends StatelessWidget {
             backgroundColor: palette.gridLine,
             color: color,
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SingleTextDialog extends StatefulWidget {
+  const _SingleTextDialog({
+    required this.title,
+    required this.initialValue,
+    required this.hintText,
+  });
+
+  final String title;
+  final String initialValue;
+  final String hintText;
+
+  @override
+  State<_SingleTextDialog> createState() => _SingleTextDialogState();
+}
+
+class _SingleTextDialogState extends State<_SingleTextDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _ctrl,
+        decoration: InputDecoration(hintText: widget.hintText),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Отмена')),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          child: const Text('Сохранить'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddServiceDialog extends StatefulWidget {
+  const _AddServiceDialog({required this.initialKm});
+
+  final int initialKm;
+
+  @override
+  State<_AddServiceDialog> createState() => _AddServiceDialogState();
+}
+
+class _AddServiceDialogState extends State<_AddServiceDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _kmCtrl;
+  late final TextEditingController _costCtrl;
+  bool _isOil = false;
+  bool _isDsg = false;
+  String? _titleError;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController();
+    _kmCtrl = TextEditingController(text: '${widget.initialKm}');
+    _costCtrl = TextEditingController(text: '9500');
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _kmCtrl.dispose();
+    _costCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Новая запись ТО'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _titleCtrl,
+              decoration: InputDecoration(
+                labelText: 'Работы (например: Масло + фильтры)',
+                errorText: _titleError,
+              ),
+              onChanged: (_) {
+                if (_titleError != null) setState(() => _titleError = null);
+              },
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _kmCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Пробег, км'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _costCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Сумма, ₽'),
+            ),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              value: _isOil,
+              onChanged: (v) => setState(() => _isOil = v ?? false),
+              title: const Text('Сбросить интервал масла ДВС'),
+            ),
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              value: _isDsg,
+              onChanged: (v) => setState(() => _isDsg = v ?? false),
+              title: const Text('Сбросить интервал масла DSG'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Отмена')),
+        FilledButton(
+          onPressed: () {
+            final title = _titleCtrl.text.trim();
+            if (title.isEmpty) {
+              setState(() => _titleError = 'Укажите выполненные работы');
+              return;
+            }
+            Navigator.of(context).pop((
+              title: title,
+              km: int.tryParse(_kmCtrl.text.trim()) ?? widget.initialKm,
+              cost: int.tryParse(_costCtrl.text.trim()) ?? 0,
+              isOil: _isOil,
+              isDsg: _isDsg,
+            ));
+          },
+          child: const Text('Сохранить'),
         ),
       ],
     );

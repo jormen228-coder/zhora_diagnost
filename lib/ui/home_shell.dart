@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models/ecu_module.dart';
 import '../models/vehicle_snapshot.dart';
 import '../protocol/elm327_adapter.dart';
 import '../protocol/vag_uds_client.dart';
@@ -156,6 +159,28 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _clearAllDtcs() async {
     if (_isBusy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Сбросить ошибки ЭБУ?'),
+        content: const Text(
+          'Память ошибок во всех доступных блоках будет очищена, '
+          'а счётчик пробега с момента сброса обнулится.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Сбросить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     _liveDataService.stopStreaming();
     setState(() {
       _isBusy = true;
@@ -230,6 +255,26 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  void _toggleLiveRecord() {
+    if (_isBusy) return;
+    if (!_liveDataService.isStreaming) {
+      _liveDataService.startStreaming(
+        client: _udsClient,
+        recordImmediately: true,
+        onUpdate: () {
+          if (mounted) setState(() {});
+        },
+      );
+      setState(() {});
+      return;
+    }
+    setState(() => _liveDataService.toggleRecording());
+  }
+
+  Future<void> _disconnectHardwareToEmulator() async {
+    await _switchScenario(_mockTransport.scenario);
+  }
+
   void _openOnboardingGuide() {
     showDialog<void>(
       context: context,
@@ -241,15 +286,15 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _openAdapterPicker() async {
     var scanningBle = false;
-    var scanningCom = false;
+    var hasScannedBle = false;
+    var scanningCom = SerialPortHelper.isSupported;
+    var hasScannedCom = false;
+    var comInitTriggered = false;
     String? scanError;
     List<DiscoveredBleAdapter> bleDevices = const [];
     List<DiscoveredSerialPort> comPorts = const [];
     var selectedBaud = 115200;
 
-    if (SerialPortHelper.isSupported) {
-      comPorts = await SerialPortHelper.listAvailablePorts();
-    }
     if (!mounted) return;
 
     await showModalBottomSheet<void>(
@@ -262,7 +307,19 @@ class _HomeShellState extends State<HomeShell> {
       builder: (ctx) {
         final p = AppPalette.of(ctx);
         return StatefulBuilder(
-          builder: (ctx, setSheetState) => Padding(
+          builder: (ctx, setSheetState) {
+            if (SerialPortHelper.isSupported && !comInitTriggered) {
+              comInitTriggered = true;
+              SerialPortHelper.listAvailablePorts().then((ports) {
+                if (!ctx.mounted) return;
+                setSheetState(() {
+                  comPorts = ports;
+                  hasScannedCom = true;
+                  scanningCom = false;
+                });
+              });
+            }
+            return Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
             child: SingleChildScrollView(
               child: Column(
@@ -305,12 +362,24 @@ class _HomeShellState extends State<HomeShell> {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      const Expanded(
-                        child: Text(
-                          'Bluetooth LE',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Bluetooth LE',
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                            ),
+                            Text(
+                              kIsWeb
+                                  ? 'Vgate vLinker / OBDLink (Chrome Web Bluetooth)'
+                                  : 'Vgate vLinker MC+/FD+ / OBDLink CX',
+                              style: TextStyle(fontSize: 12, color: p.textMuted),
+                            ),
+                          ],
                         ),
                       ),
+                      const SizedBox(width: 8),
                       FilledButton.tonal(
                         onPressed: scanningBle
                             ? null
@@ -321,11 +390,22 @@ class _HomeShellState extends State<HomeShell> {
                                 });
                                 try {
                                   final found = await BleAdapterTransport.scanAdapters();
-                                  setSheetState(() => bleDevices = found);
+                                  if (!ctx.mounted) return;
+                                  setSheetState(() {
+                                    bleDevices = found;
+                                    hasScannedBle = true;
+                                  });
                                 } catch (e) {
-                                  setSheetState(() => scanError = e.toString());
+                                  if (!ctx.mounted) return;
+                                  final raw = e.toString().replaceFirst('Bad state: ', '');
+                                  setSheetState(() {
+                                    scanError = raw;
+                                    hasScannedBle = true;
+                                  });
                                 } finally {
-                                  setSheetState(() => scanningBle = false);
+                                  if (ctx.mounted) {
+                                    setSheetState(() => scanningBle = false);
+                                  }
                                 }
                               },
                         child: Text(scanningBle ? 'Поиск…' : 'Найти BLE'),
@@ -333,8 +413,22 @@ class _HomeShellState extends State<HomeShell> {
                     ],
                   ),
                   if (scanError != null) ...[
-                    const SizedBox(height: 6),
-                    Text(scanError!, style: TextStyle(fontSize: 12, color: p.warning)),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.warning.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(scanError!, style: TextStyle(fontSize: 12.5, height: 1.35, color: p.textPrimary)),
+                    ),
+                  ] else if (hasScannedBle && bleDevices.isEmpty && !scanningBle) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'BLE-адаптеры не найдены. Убедитесь, что адаптер вставлен в разъём OBD-II, зажигание включено, а Bluetooth активен.',
+                      style: TextStyle(fontSize: 12.5, height: 1.35, color: p.textMuted),
+                    ),
                   ],
                   if (bleDevices.isNotEmpty) ...[
                     const SizedBox(height: 8),
@@ -391,12 +485,14 @@ class _HomeShellState extends State<HomeShell> {
                               : () async {
                                   setSheetState(() => scanningCom = true);
                                   final ports = await SerialPortHelper.listAvailablePorts();
+                                  if (!ctx.mounted) return;
                                   setSheetState(() {
                                     comPorts = ports;
+                                    hasScannedCom = true;
                                     scanningCom = false;
                                   });
                                 },
-                          child: const Text('Обновить'),
+                          child: Text(scanningCom ? 'Поиск…' : 'Обновить'),
                         ),
                     ],
                   ),
@@ -437,12 +533,18 @@ class _HomeShellState extends State<HomeShell> {
                             ),
                           );
                         }).toList(),
+                      )
+                    else if (hasScannedCom)
+                      Text(
+                        'COM-порты не найдены. Подключите USB-адаптер и нажмите «Обновить».',
+                        style: TextStyle(fontSize: 12.5, color: p.textMuted),
                       ),
                   ],
                 ],
               ),
             ),
-          ),
+          );
+          },
         );
       },
     );
@@ -457,79 +559,14 @@ class _HomeShellState extends State<HomeShell> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) {
-        final logs = _activeTransport.logs.reversed.toList();
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.72,
-          maxChildSize: 0.92,
-          builder: (_, controller) => Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Консоль UDS / ISO-TP',
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    Text('${logs.length}', style: TextStyle(color: p.textFaint, fontSize: 13)),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: ListView.builder(
-                  controller: controller,
-                  padding: const EdgeInsets.all(16),
-                  itemCount: logs.length,
-                  itemBuilder: (_, index) {
-                    final item = logs[index];
-                    final isTx = item.direction == 'TX';
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 30,
-                            child: Text(
-                              item.direction,
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: isTx ? p.accent : p.ok,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Text(
-                              item.payload,
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 11.5,
-                                color: p.textPrimary.withValues(alpha: 0.85),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (ctx) => _UdsConsoleSheet(
+        transport: _activeTransport,
+        udsClient: _udsClient,
+        onShowMessage: (msg) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        },
+      ),
     );
   }
 
@@ -554,7 +591,10 @@ class _HomeShellState extends State<HomeShell> {
         snapshot: snapshot,
         liveService: _liveDataService,
         onToggleStream: _toggleLiveStream,
-        onToggleRecord: () => setState(() => _liveDataService.toggleRecording()),
+        onToggleRecord: _toggleLiveRecord,
+        onClearBuffer: () {
+          setState(() => _liveDataService.clearBuffer());
+        },
       ),
       BuyerCheckTab(
         snapshot: snapshot,
@@ -699,45 +739,72 @@ class _HomeShellState extends State<HomeShell> {
                         color: p.bg,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.directions_car_outlined, size: 16, color: p.textFaint),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<MockVagScenario>(
-                                value: _mockTransport.scenario,
-                                isExpanded: true,
-                                isDense: true,
-                                dropdownColor: p.card,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: p.textPrimary,
+                      child: _isUsingHardware
+                          ? Row(
+                              children: [
+                                Icon(Icons.bluetooth_connected, size: 16, color: p.ok),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _activeTransport.name,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
                                 ),
-                                items: MockVagScenario.values
-                                    .map(
-                                      (s) => DropdownMenuItem(
-                                        value: s,
-                                        child: Text(
-                                          _shortScenarioName(s),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                TextButton(
+                                  onPressed: _isBusy ? null : _disconnectHardwareToEmulator,
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    minimumSize: const Size(0, 28),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text('Эмулятор', style: TextStyle(fontSize: 12)),
+                                ),
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Icon(Icons.directions_car_outlined, size: 16, color: p.textFaint),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<MockVagScenario>(
+                                      value: _mockTransport.scenario,
+                                      isExpanded: true,
+                                      isDense: true,
+                                      dropdownColor: p.card,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: p.textPrimary,
                                       ),
-                                    )
-                                    .toList(),
-                                onChanged: _isBusy
-                                    ? null
-                                    : (v) {
-                                        if (v != null) _switchScenario(v);
-                                      },
-                              ),
+                                      items: MockVagScenario.values
+                                          .map(
+                                            (s) => DropdownMenuItem(
+                                              value: s,
+                                              child: Text(
+                                                _shortScenarioName(s),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: _isBusy
+                                          ? null
+                                          : (v) {
+                                              if (v != null) _switchScenario(v);
+                                            },
+                                    ),
+                                  ),
+                                ),
+                                if (_isBusy && _busyText.isNotEmpty)
+                                  Text(_busyText, style: TextStyle(fontSize: 11.5, color: p.accent)),
+                              ],
                             ),
-                          ),
-                          if (_isBusy && _busyText.isNotEmpty)
-                            Text(_busyText, style: TextStyle(fontSize: 11.5, color: p.accent)),
-                        ],
-                      ),
                     ),
                   ),
                   if (_isBusy)
@@ -822,6 +889,223 @@ class _HomeShellState extends State<HomeShell> {
                 ),
         );
       },
+    );
+  }
+}
+
+class _UdsConsoleSheet extends StatefulWidget {
+  const _UdsConsoleSheet({
+    required this.transport,
+    required this.udsClient,
+    required this.onShowMessage,
+  });
+
+  final AdapterTransport transport;
+  final VagUdsClient udsClient;
+  final ValueChanged<String> onShowMessage;
+
+  @override
+  State<_UdsConsoleSheet> createState() => _UdsConsoleSheetState();
+}
+
+class _UdsConsoleSheetState extends State<_UdsConsoleSheet> {
+  final TextEditingController _cmdCtrl = TextEditingController(text: '22 F1 90');
+  String _selectedEcu = '01';
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _cmdCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final logs = widget.transport.logs.reversed.toList();
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.78,
+        maxChildSize: 0.94,
+        builder: (_, controller) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 8, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Консоль UDS / HEX',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  Text('${logs.length}', style: TextStyle(color: p.textFaint, fontSize: 13)),
+                  IconButton(
+                    tooltip: 'Копировать лог',
+                    icon: const Icon(Icons.copy_outlined, size: 19),
+                    onPressed: logs.isEmpty
+                        ? null
+                        : () async {
+                            final dump = widget.transport.logs
+                                .map((e) => '${e.timestamp.toIso8601String().substring(11, 23)} ${e.direction}: ${e.payload}')
+                                .join('\n');
+                            try {
+                              await Clipboard.setData(ClipboardData(text: dump));
+                            } catch (_) {}
+                            widget.onShowMessage('Лог UDS скопирован');
+                          },
+                  ),
+                  IconButton(
+                    tooltip: 'Очистить лог',
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    onPressed: logs.isEmpty
+                        ? null
+                        : () {
+                            widget.transport.clearLogs();
+                            setState(() {});
+                          },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: Row(
+                children: [
+                  Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: p.bg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _selectedEcu,
+                        isDense: true,
+                        dropdownColor: p.card,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: p.textPrimary,
+                        ),
+                        items: VagEcuCatalog.standardModules
+                            .map((m) => DropdownMenuItem(value: m.address, child: Text(m.address)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setState(() => _selectedEcu = v);
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _cmdCtrl,
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: '22 F1 90',
+                        filled: true,
+                        fillColor: p.bg,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _sending
+                        ? null
+                        : () async {
+                            final rawCmd = _cmdCtrl.text.trim();
+                            if (rawCmd.isEmpty) return;
+                            setState(() => _sending = true);
+                            try {
+                              await widget.udsClient.sendRawUdsCommand(
+                                ecuAddress: _selectedEcu,
+                                hexCommand: rawCmd,
+                              );
+                            } catch (_) {} finally {
+                              if (mounted) setState(() => _sending = false);
+                            }
+                          },
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      minimumSize: const Size(0, 40),
+                    ),
+                    child: _sending
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Text('Отпр.'),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: logs.isEmpty
+                  ? Center(
+                      child: Text('Журнал пуст', style: TextStyle(color: p.textFaint, fontSize: 13)),
+                    )
+                  : ListView.builder(
+                      controller: controller,
+                      padding: const EdgeInsets.all(14),
+                      itemCount: logs.length,
+                      itemBuilder: (_, index) {
+                        final item = logs[index];
+                        final isTx = item.direction == 'TX';
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: 30,
+                                child: Text(
+                                  item.direction,
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: isTx ? p.accent : p.ok,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  item.payload,
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11.5,
+                                    color: p.textPrimary.withValues(alpha: 0.85),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

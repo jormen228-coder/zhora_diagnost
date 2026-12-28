@@ -343,4 +343,172 @@ void main() {
     await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
   });
+
+  test('ELM327 парсер корректно очищает SEARCHING... и BUS INIT: OK на реальном адаптере', () {
+    final resp1 = Elm327Adapter.parseIsoTpResponse('SEARCHING...\n41 31 00 1A');
+    expect(resp1, [0x41, 0x31, 0x00, 0x1A]);
+
+    final resp2 = Elm327Adapter.parseIsoTpResponse('BUS INIT: OK\n50 03 00 32 01 F4');
+    expect(resp2, [0x50, 0x03, 0x00, 0x32, 0x01, 0xF4]);
+
+    final resp3 = Elm327Adapter.parseIsoTpResponse('SEARCHING...\nNO DATA');
+    expect(resp3, isEmpty);
+  });
+
+  testWidgets('Полный клик-тест всех кнопок: консоль, 2D-схема, сброс, Live Data, Кодинг, Гараж', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const ZhoraDiagnostApp());
+    await tester.pumpAndSettle(const Duration(milliseconds: 250));
+
+    // 1. UDS/HEX консоль: отправка живой команды, копирование и очистка
+    await tester.tap(find.byIcon(Icons.terminal));
+    await tester.pumpAndSettle();
+    expect(find.text('Консоль UDS / HEX'), findsOneWidget);
+    await tester.tap(find.text('Отпр.'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+    expect(find.text('Журнал пуст'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+
+    // 2. Гид подключения -> 3 шага -> переход к выбору адаптера
+    await tester.tap(find.byIcon(Icons.help_outline));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Далее'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Далее'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Выбрать адаптер'));
+    await tester.pumpAndSettle();
+    expect(find.text('Адаптер OBD-II'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+
+    // 3. 2D-схема: клик по «Двигатель» -> мгновенная быстрая карточка -> «Открыть»
+    await tester.ensureVisible(find.text('Двигатель').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Двигатель').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Все блоки'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Открыть'), 180);
+    await tester.ensureVisible(find.text('Открыть'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Открыть'));
+    await tester.pumpAndSettle();
+    expect(find.text('01 Двигатель'), findsAtLeastNWidgets(1));
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+
+    // 4. Сброс ошибок с диалогом подтверждения
+    await tester.scrollUntilVisible(find.text('Сбросить'), -250);
+    await tester.ensureVisible(find.text('Сбросить'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Сбросить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Сбросить ошибки ЭБУ?'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Сбросить')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 250));
+    expect(find.text('Всё в порядке'), findsOneWidget);
+
+    // 5. Датчики: «Лог» запускает поток и запись в 1 клик -> «Стоп» -> «CSV» -> «Очистить»
+    await tester.tap(find.text('Датчики'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Лог'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Стоп'), findsOneWidget);
+    expect(find.text('Стоп лог'), findsOneWidget);
+    await tester.tap(find.text('Стоп'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CSV'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Очистить'));
+    await tester.pumpAndSettle();
+
+    // 6. Подбор: калькулятор торга + копирование текста
+    await tester.tap(find.text('Подбор'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Добавить дефекты осмотра'), 220);
+    await tester.ensureVisible(find.text('Добавить дефекты осмотра'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Добавить дефекты осмотра'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Изношенная резина (комплект)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Изношенная резина (комплект)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Выбрано пунктов: 1'), findsOneWidget);
+
+    // 7. Здоровье: клик по снимку в истории открывает шторку подробностей
+    await tester.tap(find.text('Здоровье'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Плановое ТО'), 250);
+    await tester.ensureVisible(find.text('Плановое ТО'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Плановое ТО'));
+    await tester.pumpAndSettle();
+    expect(find.text('Напряжение АКБ'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+
+    // 8. Кодинг: переключение функции -> Security Access -> Откат Time Machine
+    await tester.tap(find.text('Кодинг'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle(const Duration(milliseconds: 250));
+    expect(find.text('Откатить'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Long Coding Helper и Security Access (27)'), 250);
+    await tester.ensureVisible(find.text('Long Coding Helper и Security Access (27)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Long Coding Helper и Security Access (27)'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Security Access (27)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Security Access (27)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Открыть'));
+    await tester.pumpAndSettle();
+    expect(find.text('Доступ открыт'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Откатить'),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Откатить'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Откатить'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 250));
+    expect(find.text('Откатить'), findsNothing);
+
+    // 9. Гараж: переименование, госномер, валидация + добавление + удаление ТО
+    await tester.tap(find.text('Гараж'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Госномер'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'О777ОО 77');
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(find.text('О777ОО 77'), findsOneWidget);
+
+    await tester.tap(find.text('ТО'));
+    await tester.pumpAndSettle();
+    // Проверка валидации пустого поля
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Укажите выполненные работы'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'Замена свечей NGK');
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+
+    // Открытие и удаление записи ТО
+    await tester.scrollUntilVisible(find.text('Замена свечей NGK'), 220);
+    await tester.ensureVisible(find.text('Замена свечей NGK'));
+    await tester.pumpAndSettle();
+    expect(find.text('Замена свечей NGK'), findsOneWidget);
+    await tester.tap(find.text('Замена свечей NGK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Удалить запись'));
+    await tester.pumpAndSettle();
+    expect(find.text('Замена свечей NGK'), findsNothing);
+  });
 }

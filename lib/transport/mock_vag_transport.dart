@@ -182,9 +182,11 @@ class MockVagTransport implements AdapterTransport {
     if (cmd == 'ATE0' ||
         cmd == 'ATL0' ||
         cmd == 'ATS0' ||
+        cmd == 'ATS1' ||
         cmd == 'ATH0' ||
         cmd == 'ATAL' ||
         cmd == 'ATCAF1' ||
+        cmd.startsWith('ATFC') ||
         cmd.startsWith('ATSP') ||
         cmd.startsWith('ATCRA') ||
         cmd.startsWith('ATST')) {

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/vehicle_snapshot.dart';
@@ -47,27 +48,15 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
 
   Future<void> _openSecurityDialog() async {
     final defaultPin = VagUdsClient.knownVagLoginPins[_selectedEcu] ?? '20103';
-    final pinCtrl = TextEditingController(text: defaultPin);
-    final ok = await showDialog<bool>(
+    final enteredPin = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Доступ (27) • Блок $_selectedEcu'),
-        content: TextField(
-          controller: pinCtrl,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: 'Login PIN (по умолч. $defaultPin)',
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Отмена')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Открыть')),
-        ],
+      builder: (_) => _SecurityPinDialog(
+        ecuAddress: _selectedEcu,
+        defaultPin: defaultPin,
       ),
     );
-    if (ok == true) {
-      final res = await widget.onTestSecurityAccess(_selectedEcu, pinCtrl.text.trim());
+    if (enteredPin != null) {
+      final res = await widget.onTestSecurityAccess(_selectedEcu, enteredPin);
       if (!mounted) return;
       setState(() => _lastSecurityResult = res);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.message)));
@@ -230,14 +219,36 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                     const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
                       decoration: BoxDecoration(
                         color: p.codeBg,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Text(
-                        CodingTimeMachine.formatHex(currentCoding),
-                        style: TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: p.textPrimary),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: SelectableText(
+                              CodingTimeMachine.formatHex(currentCoding),
+                              style: TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: p.textPrimary),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Копировать HEX',
+                            icon: const Icon(Icons.copy_outlined, size: 17),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: currentCoding.isEmpty
+                                ? null
+                                : () async {
+                                    try {
+                                      await Clipboard.setData(ClipboardData(text: currentCoding));
+                                    } catch (_) {}
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('HEX блока $_selectedEcu скопирован')),
+                                    );
+                                  },
+                          ),
+                        ],
                       ),
                     ),
                     if (diffsFromBaseline.isNotEmpty) ...[
@@ -347,6 +358,57 @@ class _TimeMachineTabState extends State<TimeMachineTab> {
                     ),
             );
           }).toList(),
+        ),
+      ],
+    );
+  }
+}
+
+class _SecurityPinDialog extends StatefulWidget {
+  const _SecurityPinDialog({
+    required this.ecuAddress,
+    required this.defaultPin,
+  });
+
+  final String ecuAddress;
+  final String defaultPin;
+
+  @override
+  State<_SecurityPinDialog> createState() => _SecurityPinDialogState();
+}
+
+class _SecurityPinDialogState extends State<_SecurityPinDialog> {
+  late final TextEditingController _pinCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _pinCtrl = TextEditingController(text: widget.defaultPin);
+  }
+
+  @override
+  void dispose() {
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Доступ (27) • Блок ${widget.ecuAddress}'),
+      content: TextField(
+        controller: _pinCtrl,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(
+          labelText: 'Login PIN (по умолч. ${widget.defaultPin})',
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Отмена')),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_pinCtrl.text.trim()),
+          child: const Text('Открыть'),
         ),
       ],
     );

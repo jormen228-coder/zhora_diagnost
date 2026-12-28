@@ -25,10 +25,16 @@ class LiveDataService {
     required VagUdsClient client,
     required void Function() onUpdate,
     Duration interval = const Duration(milliseconds: 450),
+    bool recordImmediately = false,
   }) {
     stopStreaming();
     _isStreaming = true;
-    _timer = Timer.periodic(interval, (_) async {
+    if (recordImmediately) {
+      _recordedSession.clear();
+      _isRecording = true;
+    }
+
+    Future<void> pollOnce() async {
       if (_busyTick || !_isStreaming) return;
       _busyTick = true;
       try {
@@ -46,7 +52,11 @@ class LiveDataService {
       } finally {
         _busyTick = false;
       }
-    });
+    }
+
+    // Первый кадр запрашиваем мгновенно, чтобы цифры ожили сразу по нажатию «Старт»
+    pollOnce();
+    _timer = Timer.periodic(interval, (_) => pollOnce());
   }
 
   void stopStreaming() {

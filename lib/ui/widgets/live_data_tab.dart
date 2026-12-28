@@ -15,12 +15,80 @@ class LiveDataTab extends StatelessWidget {
     required this.liveService,
     required this.onToggleStream,
     required this.onToggleRecord,
+    this.onClearBuffer,
   });
 
   final VehicleSnapshot? snapshot;
   final LiveDataService liveService;
   final VoidCallback onToggleStream;
   final VoidCallback onToggleRecord;
+  final VoidCallback? onClearBuffer;
+
+  void _showCsvPreview(BuildContext context, String csv) {
+    final p = AppPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: p.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.65,
+        maxChildSize: 0.9,
+        builder: (_, controller) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'CSV-лог заезда',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () async {
+                      try {
+                        await Clipboard.setData(ClipboardData(text: csv));
+                      } catch (_) {}
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('CSV-лог скопирован')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_outlined, size: 16),
+                    label: const Text('Копировать'),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: SingleChildScrollView(
+                controller: controller,
+                padding: const EdgeInsets.all(16),
+                child: SelectableText(
+                  csv,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +106,7 @@ class LiveDataTab extends StatelessWidget {
           child: Text(liveService.isStreaming ? 'Стоп' : 'Старт'),
         ),
         OutlinedButton(
-          onPressed: liveService.isStreaming ? onToggleRecord : null,
+          onPressed: onToggleRecord,
           child: Text(liveService.isRecording ? 'Стоп лог' : 'Лог'),
         ),
         OutlinedButton(
@@ -49,14 +117,27 @@ class LiveDataTab extends StatelessWidget {
                     vehicleLabel: snapshot?.vehicleLabel,
                     vin: snapshot?.vin,
                   );
-                  await Clipboard.setData(ClipboardData(text: csv));
+                  try {
+                    await Clipboard.setData(ClipboardData(text: csv));
+                  } catch (_) {}
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('CSV-лог скопирован')),
+                    SnackBar(
+                      content: const Text('CSV-лог скопирован'),
+                      action: SnackBarAction(
+                        label: 'Просмотр',
+                        onPressed: () => _showCsvPreview(context, csv),
+                      ),
+                    ),
                   );
                 },
           child: const Text('CSV'),
         ),
+        if (buffer.isNotEmpty && !liveService.isStreaming && onClearBuffer != null)
+          TextButton(
+            onPressed: onClearBuffer,
+            child: const Text('Очистить'),
+          ),
       ],
     );
 

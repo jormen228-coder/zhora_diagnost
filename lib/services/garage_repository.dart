@@ -203,4 +203,21 @@ class GarageRepository {
     _vehicles[vin] = current.copyWith(plateNumber: plate.trim().isEmpty ? 'Не указан' : plate.trim());
     await _save();
   }
+
+  Future<void> renameVehicle(String vin, String name) async {
+    final current = _vehicles[vin];
+    final clean = name.trim();
+    if (current == null || clean.isEmpty) return;
+    _vehicles[vin] = current.copyWith(name: clean);
+    await _save();
+  }
+
+  Future<void> removeServiceLog(String vin, String logId) async {
+    final current = _vehicles[vin];
+    if (current == null) return;
+    _vehicles[vin] = current.copyWith(
+      serviceLogs: current.serviceLogs.where((e) => e.id != logId).toList(),
+    );
+    await _save();
+  }
 }

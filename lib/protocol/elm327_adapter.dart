@@ -19,6 +19,7 @@ class Elm327Adapter {
     _adapterVersion = await transport.sendCommand('ATZ');
     await transport.sendCommand('ATE0'); // Выключить эхо
     await transport.sendCommand('ATL0'); // Выключить лишние переносы строк
+    await transport.sendCommand('ATS1'); // Гарантировать пробелы между HEX-байтами
     await transport.sendCommand('ATH0'); // Без CAN-заголовков в ответе
     await transport.sendCommand('ATSP6'); // ISO 15765-4 CAN (11 bit, 500 kbaud)
     await transport.sendCommand('ATAL'); // Разрешить длинные ISO-TP сообщения
@@ -33,13 +34,16 @@ class Elm327Adapter {
     return double.tryParse(cleaned) ?? 12.0;
   }
 
-  /// Переключение CAN-заголовков на конкретный блок VAG.
+  /// Переключение CAN-заголовков и ISO-TP Flow Control на конкретный блок VAG.
   Future<void> selectCanModule({
     required String txId,
     required String rxId,
   }) async {
     await transport.sendCommand('ATSH $txId');
     await transport.sendCommand('ATCRA $rxId');
+    await transport.sendCommand('ATFCSH $txId');
+    await transport.sendCommand('ATFCSD 30 00 00');
+    await transport.sendCommand('ATFCSM 1');
   }
 
   /// Отправка UDS/OBD HEX-команды и разбор ответа (включая многопакетный ISO-TP и `7F xx 78`).
@@ -74,13 +78,18 @@ class Elm327Adapter {
   /// 4. Автоматически отфильтровывает промежуточные кадры `7F <SID> 78` (Response Pending),
   ///    если за ними следует финальный ответ блока.
   static List<int> parseIsoTpResponse(String raw) {
-    final upper = raw.trim().toUpperCase();
+    // На реальных адаптерах первый ответ после ATSP6 часто начинается с `SEARCHING...` / `BUS INIT: OK`
+    final upper = raw
+        .trim()
+        .toUpperCase()
+        .replaceAll(RegExp(r'SEARCHING\.{0,3}'), ' ')
+        .replaceAll(RegExp(r'BUS\s+INIT:\s*(OK|\.{3})'), ' ')
+        .trim();
     if (upper.isEmpty ||
         upper.contains('NO DATA') ||
         upper.contains('ERROR') ||
         upper.contains('UNABLE') ||
-        upper.contains('STOPPED') ||
-        upper.contains('SEARCHING')) {
+        upper.contains('STOPPED')) {
       return const [];
     }
 

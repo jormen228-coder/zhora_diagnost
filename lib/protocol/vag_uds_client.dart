@@ -166,6 +166,9 @@ class VagUdsClient {
   }) async {
     final def = VagEcuCatalog.byAddress(ecuAddress);
     if (def == null) return const [];
+    if (!adapter.transport.isConnected) {
+      await adapter.initializeForVagCan();
+    }
     await adapter.selectCanModule(txId: def.txId, rxId: def.rxId);
     return adapter.sendHexBytes(hexCommand);
   }
@@ -207,8 +210,13 @@ class VagUdsClient {
 
       await adapter.selectCanModule(txId: def.txId, rxId: def.rxId);
 
-      final sessionResp = await adapter.sendHexBytes('10 03');
-      final reachable = sessionResp.isNotEmpty && sessionResp.first == 0x50;
+      var sessionResp = await adapter.sendHexBytes('10 03');
+      var reachable = sessionResp.isNotEmpty && sessionResp.first == 0x50;
+      if (!reachable) {
+        // Некоторые блоки VAG отвечают только в Default Session (`10 01`)
+        sessionResp = await adapter.sendHexBytes('10 01');
+        reachable = sessionResp.isNotEmpty && sessionResp.first == 0x50;
+      }
       if (!reachable) {
         scannedModules.add(
           ModuleScanResult(
@@ -225,6 +233,12 @@ class VagUdsClient {
         final readVin = await _readAsciiDid('F1 90');
         if (readVin != null && readVin.length >= 10) {
           vin = readVin;
+        } else if (def.address == '01' && vin == 'UNKNOWN_VIN') {
+          // Запасной стандартный OBD-II Mode 09 PID 02 (VIN) для реальных машин
+          final obdVin = await _readObd09Vin();
+          if (obdVin != null && obdVin.length >= 10) {
+            vin = obdVin;
+          }
         }
       }
       final partNumber = await _readAsciiDid('F1 87');
@@ -396,6 +410,16 @@ class VagUdsClient {
         resp[0] == 0x6E &&
         resp[1] == 0x06 &&
         resp[2] == 0x00;
+  }
+
+  Future<String?> _readObd09Vin() async {
+    final bytes = await adapter.sendHexBytes('09 02');
+    // Ответ `49 02 01 <17 ASCII байт VIN>`
+    if (bytes.length >= 20 && bytes[0] == 0x49 && bytes[1] == 0x02) {
+      final payload = bytes.sublist(3);
+      return String.fromCharCodes(payload.where((b) => b >= 48 && b <= 90)).trim();
+    }
+    return null;
   }
 
   Future<int> _readDistanceSinceClear() async {

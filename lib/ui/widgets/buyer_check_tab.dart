@@ -27,6 +27,14 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
   bool _generatingPdf = false;
   final PdfReportGenerator _pdfGenerator = PdfReportGenerator();
 
+  @override
+  void didUpdateWidget(covariant BuyerCheckTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.snapshot?.vin != widget.snapshot?.vin) {
+      _selectedExtraIds.clear();
+    }
+  }
+
   List<BargainExtraItem> get _selectedExtras => PrePurchaseReport.standardExtras
       .where((e) => _selectedExtraIds.contains(e.id))
       .toList(growable: false);
@@ -44,6 +52,10 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
         bytes: bytes,
         filename: 'zhora_diagnost_${snap.vin}.pdf',
       );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('PDF-отчёт сформирован')),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -52,6 +64,68 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
     } finally {
       if (mounted) setState(() => _generatingPdf = false);
     }
+  }
+
+  void _showTextReportPreview(String text) {
+    final p = AppPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: p.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.68,
+        maxChildSize: 0.92,
+        builder: (_, controller) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Текстовый отчёт',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () async {
+                      try {
+                        await Clipboard.setData(ClipboardData(text: text));
+                      } catch (_) {}
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Отчёт скопирован')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_outlined, size: 16),
+                    label: const Text('Копировать'),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: SingleChildScrollView(
+                controller: controller,
+                padding: const EdgeInsets.all(16),
+                child: SelectableText(
+                  text,
+                  style: TextStyle(fontSize: 13, height: 1.45, color: p.textPrimary),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showCheckDetails(BuyerCheckItem item) {
@@ -183,10 +257,18 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
                             snap,
                             selectedExtras: _selectedExtras,
                           );
-                          await Clipboard.setData(ClipboardData(text: text));
+                          try {
+                            await Clipboard.setData(ClipboardData(text: text));
+                          } catch (_) {}
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Отчёт скопирован')),
+                            SnackBar(
+                              content: const Text('Отчёт скопирован'),
+                              action: SnackBarAction(
+                                label: 'Открыть',
+                                onPressed: () => _showTextReportPreview(text),
+                              ),
+                            ),
                           );
                         },
                         icon: const Icon(Icons.ios_share, size: 18),
@@ -203,24 +285,36 @@ class _BuyerCheckTabState extends State<BuyerCheckTab> {
         // --- Сверка пробега ---
         AppleSectionHeader(
           title: 'Пробег по блокам',
-          trailing: rep.mileageDiscrepancyKm > 2000
-              ? AppleStatusPill(
-                  label: '−${PrePurchaseReport.formatNum(rep.mileageDiscrepancyKm)} км',
-                  color: p.danger,
-                )
-              : AppleStatusPill(label: 'Совпадает', color: p.ok),
+          trailing: rep.mileageTable.isEmpty
+              ? AppleStatusPill(label: 'Нет данных', color: p.textFaint)
+              : rep.mileageDiscrepancyKm > 2000
+                  ? AppleStatusPill(
+                      label: '−${PrePurchaseReport.formatNum(rep.mileageDiscrepancyKm)} км',
+                      color: p.danger,
+                    )
+                  : AppleStatusPill(label: 'Совпадает', color: p.ok),
         ),
         AppleGroupedCard(
-          children: rep.mileageTable.entries.map((entry) {
-            final maxKm = rep.mileageTable.values.reduce((a, b) => a > b ? a : b);
-            final suspicious = (maxKm - entry.value) > 2000;
-            return AppleKeyValueRow(
-              label: entry.key,
-              value: '${PrePurchaseReport.formatNum(entry.value)} км',
-              monospaceValue: true,
-              valueColor: suspicious ? p.danger : p.textPrimary,
-            );
-          }).toList(),
+          children: rep.mileageTable.isEmpty
+              ? [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'Блоки не вернули пробег по UDS DID 22 03 (на некоторых авто VAG пробег читается только из приборной панели).',
+                      style: TextStyle(fontSize: 13, color: p.textMuted),
+                    ),
+                  ),
+                ]
+              : rep.mileageTable.entries.map((entry) {
+                  final maxKm = rep.mileageTable.values.reduce((a, b) => a > b ? a : b);
+                  final suspicious = (maxKm - entry.value) > 2000;
+                  return AppleKeyValueRow(
+                    label: entry.key,
+                    value: '${PrePurchaseReport.formatNum(entry.value)} км',
+                    monospaceValue: true,
+                    valueColor: suspicious ? p.danger : p.textPrimary,
+                  );
+                }).toList(),
         ),
 
         // --- Ключевые проверки (заголовок на всю ширину + статус снизу — без сплющивания!) ---

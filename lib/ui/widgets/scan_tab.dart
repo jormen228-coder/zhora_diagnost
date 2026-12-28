@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/dtc_entry.dart';
@@ -82,9 +83,20 @@ class _ScanTabState extends State<ScanTab> {
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
-                  children: cluster.consequenceDtcs
-                      .map((c) => Chip(label: Text('${c.ecuName} ${c.code}', style: const TextStyle(fontSize: 11.5))))
-                      .toList(),
+                  children: cluster.consequenceDtcs.map((c) {
+                    return ActionChip(
+                      label: Text('${c.ecuName} ${c.code}', style: const TextStyle(fontSize: 11.5)),
+                      onPressed: () {
+                        final targetModule = widget.snapshot?.modules
+                            .where((m) => m.address == c.ecuAddress)
+                            .firstOrNull;
+                        Navigator.of(ctx).pop();
+                        if (targetModule != null) {
+                          _openModuleSheet(targetModule);
+                        }
+                      },
+                    );
+                  }).toList(),
                 ),
               ],
               const SizedBox(height: 16),
@@ -150,6 +162,25 @@ class _ScanTabState extends State<ScanTab> {
                       style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.3),
                     ),
                   ),
+                  if (m.dtcs.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Копировать коды блока',
+                      icon: const Icon(Icons.copy_outlined, size: 19),
+                      onPressed: () async {
+                        final text = StringBuffer()
+                          ..writeln('${m.address} ${m.name} (ПО ${m.partNumber ?? "—"})');
+                        for (final d in m.dtcs) {
+                          text.writeln('• ${d.code} [${d.statusLabel}]: ${d.title}');
+                        }
+                        try {
+                          await Clipboard.setData(ClipboardData(text: text.toString().trim()));
+                        } catch (_) {}
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Коды блока ${m.address} скопированы')),
+                        );
+                      },
+                    ),
                   IconButton(
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.of(ctx).pop(),
@@ -157,12 +188,27 @@ class _ScanTabState extends State<ScanTab> {
                 ],
               ),
               Text(
-                'ПО ${m.partNumber ?? "—"} (v${m.softwareVersion ?? "—"})'
-                '${m.mileageKm != null ? " • ${m.mileageKm} км" : ""}',
+                m.reachable
+                    ? 'ПО ${m.partNumber ?? "—"} (v${m.softwareVersion ?? "—"})'
+                        '${m.mileageKm != null ? " • ${m.mileageKm} км" : ""}'
+                    : 'Нет ответа по шине CAN',
                 style: TextStyle(fontSize: 13, color: p.textMuted),
               ),
               const SizedBox(height: 16),
-              if (m.dtcs.isEmpty)
+              if (!m.reachable)
+                AppleGroupedCard(
+                  children: [
+                    ListTile(
+                      leading: Icon(Icons.link_off, color: p.textFaint),
+                      title: const Text('Блок не ответил'),
+                      subtitle: Text(
+                        'Возможно, этот узел отсутствует в комплектации автомобиля (например, нет полного привода Haldex).',
+                        style: TextStyle(fontSize: 12.5, color: p.textMuted),
+                      ),
+                    ),
+                  ],
+                )
+              else if (m.dtcs.isEmpty)
                 AppleGroupedCard(
                   children: [
                     ListTile(
@@ -323,6 +369,59 @@ class _ScanTabState extends State<ScanTab> {
           selectedAddress: _selectedEcuAddress,
           onSelectModule: (addr) => setState(() => _selectedEcuAddress = addr),
         ),
+        if (_selectedEcuAddress != null) ...[
+          const SizedBox(height: 10),
+          Builder(
+            builder: (context) {
+              final sel = snap.modules
+                  .where((m) => m.address == _selectedEcuAddress)
+                  .firstOrNull;
+              if (sel == null) return const SizedBox.shrink();
+              final statusColor = !sel.reachable
+                  ? p.textFaint
+                  : sel.hasCriticalFault
+                      ? p.danger
+                      : sel.hasFaults
+                          ? p.warning
+                          : p.ok;
+              final statusLabel = !sel.reachable
+                  ? 'Нет связи'
+                  : sel.hasFaults
+                      ? 'Ошибок: ${sel.dtcs.length}'
+                      : 'OK';
+              return AppleGroupedCard(
+                children: [
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+                    ),
+                    title: Text(
+                      '${sel.address} ${sel.shortName}',
+                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      '$statusLabel • Нажмите, чтобы открыть подробности',
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
+                    trailing: FilledButton.tonal(
+                      onPressed: () => _openModuleSheet(sel),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        minimumSize: const Size(0, 32),
+                      ),
+                      child: const Text('Открыть', style: TextStyle(fontSize: 12.5)),
+                    ),
+                    onTap: () => _openModuleSheet(sel),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
 
         // --- Главные причины (компактно, подробности по клику!) ---
         if (widget.clusters.isNotEmpty) ...[
@@ -380,11 +479,18 @@ class _ScanTabState extends State<ScanTab> {
         AppleGroupedCard(
           children: filteredModules.map((m) {
             final hasFaults = m.dtcs.isNotEmpty;
-            final badgeColor = m.hasCriticalFault
-                ? p.danger
+            final badgeColor = !m.reachable
+                ? p.textFaint
+                : m.hasCriticalFault
+                    ? p.danger
+                    : hasFaults
+                        ? p.warning
+                        : p.ok;
+            final badgeText = !m.reachable
+                ? 'Нет связи'
                 : hasFaults
-                    ? p.warning
-                    : p.ok;
+                    ? '${m.dtcs.length}'
+                    : 'OK';
             return ListTile(
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -408,7 +514,7 @@ class _ScanTabState extends State<ScanTab> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AppleStatusPill(
-                    label: hasFaults ? '${m.dtcs.length}' : 'OK',
+                    label: badgeText,
                     color: badgeColor,
                   ),
                   const SizedBox(width: 4),

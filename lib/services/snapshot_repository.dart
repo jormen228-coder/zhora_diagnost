@@ -63,7 +63,9 @@ class SnapshotRepository {
           last.timestamp.day == snapshot.timestamp.day;
       final sameState = last.allDtcs.length == snapshot.allDtcs.length &&
           last.codingsByModule['17'] == snapshot.codingsByModule['17'] &&
-          last.codingsByModule['09'] == snapshot.codingsByModule['09'];
+          last.codingsByModule['09'] == snapshot.codingsByModule['09'] &&
+          last.codingsByModule['08'] == snapshot.codingsByModule['08'] &&
+          last.codingsByModule['44'] == snapshot.codingsByModule['44'];
       if (sameDay && sameState && (snapshot.note == null || snapshot.note == 'Первичное сканирование')) {
         list[list.length - 1] = snapshot;
         _saveToStorage();
@@ -191,6 +193,42 @@ class SnapshotRepository {
         note: 'Заводской бэкап (сажа 26.4 г)',
       ),
     ];
+
+    _historyByVin[MockVagScenario.golfGtiBoostLeak.vin] = [
+      _buildHistoricalPoint(
+        id: 'seed_gti_1',
+        timestamp: now.subtract(const Duration(days: 210)),
+        vin: MockVagScenario.golfGtiBoostLeak.vin,
+        label: MockVagScenario.golfGtiBoostLeak.title,
+        mileageKm: 84200,
+        chainDeg: -2.8,
+        clutch1Pct: 72,
+        clutch2Pct: 75,
+        overheats: 0,
+        batteryV: 12.6,
+        clusterCoding: '07A502082B80000801886A0110000000',
+        bcmCoding: '00001846C24100FB4BA44000B11C0728100A00000000',
+        note: 'Автобэкап до Stage 1',
+      ),
+    ];
+
+    _historyByVin[MockVagScenario.rapidMisfirePcv.vin] = [
+      _buildHistoricalPoint(
+        id: 'seed_rapid_1',
+        timestamp: now.subtract(const Duration(days: 190)),
+        vin: MockVagScenario.rapidMisfirePcv.vin,
+        label: MockVagScenario.rapidMisfirePcv.title,
+        mileageKm: 121500,
+        chainDeg: -2.0,
+        clutch1Pct: 78,
+        clutch2Pct: 80,
+        overheats: 0,
+        batteryV: 12.5,
+        clusterCoding: '07A502082B80000801886A0110000000',
+        bcmCoding: '00001846C24100FB4BA44000B11C0728100A00000000',
+        note: 'Автобэкап при первом подключении',
+      ),
+    ];
   }
 
   VehicleSnapshot _buildHistoricalPoint({
@@ -212,6 +250,8 @@ class SnapshotRepository {
     final clusterDef = VagEcuCatalog.byAddress('17')!;
     final bcmDef = VagEcuCatalog.byAddress('09')!;
     final engineDef = VagEcuCatalog.byAddress('01')!;
+    final climateDef = VagEcuCatalog.byAddress('08')!;
+    final steeringDef = VagEcuCatalog.byAddress('44')!;
     return VehicleSnapshot(
       id: id,
       timestamp: timestamp,
@@ -240,6 +280,20 @@ class SnapshotRepository {
           reachable: true,
           mileageKm: mileageKm,
           longCodingHex: clusterCoding,
+        ),
+        ModuleScanResult(
+          address: climateDef.address,
+          name: climateDef.name,
+          shortName: climateDef.shortName,
+          reachable: true,
+          longCodingHex: '00020004200100011005004000101000',
+        ),
+        ModuleScanResult(
+          address: steeringDef.address,
+          name: steeringDef.name,
+          shortName: steeringDef.shortName,
+          reachable: true,
+          longCodingHex: '01070001',
         ),
       ],
       metrics: VagHealthMetrics(

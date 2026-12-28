@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:universal_ble/universal_ble.dart';
 
 /// Запись обмена с адаптером для живой UDS/HEX консоли.
@@ -82,6 +82,14 @@ class BleAdapterTransport implements AdapterTransport {
     '6e400001', // Nordic UART Service
   ];
 
+  /// Полные 128-битные UUID сервисов OBD-II для доступа через Web Bluetooth (Chrome/Edge).
+  static const List<String> webOptionalServiceUuids = [
+    '000018f0-0000-1000-8000-00805f9b34fb',
+    '0000fff0-0000-1000-8000-00805f9b34fb',
+    '0000ffe0-0000-1000-8000-00805f9b34fb',
+    '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+  ];
+
   final List<TransportLogEntry> _logs = [];
   bool _connected = false;
 
@@ -110,8 +118,27 @@ class BleAdapterTransport implements AdapterTransport {
   static Future<List<DiscoveredBleAdapter>> scanAdapters({
     Duration duration = const Duration(seconds: 5),
   }) async {
+    final availability = await UniversalBle.getBluetoothAvailabilityState();
+    if (availability == AvailabilityState.unsupported) {
+      throw StateError(
+        kIsWeb
+            ? 'Этот браузер не поддерживает Web Bluetooth (например, Safari на iOS). '
+                'Для подключения к реальному авто откройте сайт в Chrome на Android/ПК '
+                'либо установите нативное приложение.'
+            : 'Bluetooth LE не поддерживается на этом устройстве.',
+      );
+    }
+    if (availability == AvailabilityState.poweredOff) {
+      throw StateError('Bluetooth выключен. Включите Bluetooth на устройстве и повторите поиск.');
+    }
+    if (availability == AvailabilityState.unauthorized) {
+      throw StateError('Нет разрешения на доступ к Bluetooth. Разрешите доступ в настройках устройства.');
+    }
+
     final found = <String, DiscoveredBleAdapter>{};
-    await UniversalBle.requestPermissions();
+    if (!kIsWeb) {
+      await UniversalBle.requestPermissions();
+    }
 
     final sub = UniversalBle.scanStream.listen((device) {
       final label = (device.name ?? '').trim();
@@ -124,10 +151,25 @@ class BleAdapterTransport implements AdapterTransport {
     });
 
     try {
-      await UniversalBle.startScan(skipDuplicates: false);
-      await Future<void>.delayed(duration);
+      await UniversalBle.startScan(
+        skipDuplicates: false,
+        platformConfig: PlatformConfig(
+          web: WebOptions(optionalServices: webOptionalServiceUuids),
+        ),
+      );
+      await Future<void>.delayed(
+        kIsWeb ? const Duration(milliseconds: 400) : duration,
+      );
+    } catch (e) {
+      final msg = e.toString();
+      if (msg.contains('NotFoundError') || msg.contains('cancelled') || msg.contains('canceled')) {
+        return const [];
+      }
+      rethrow;
     } finally {
-      await UniversalBle.stopScan();
+      try {
+        await UniversalBle.stopScan();
+      } catch (_) {}
       await sub.cancel();
     }
 

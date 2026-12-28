@@ -14,6 +14,94 @@ class HealthDiaryTab extends StatelessWidget {
   final VehicleSnapshot? snapshot;
   final List<VehicleSnapshot> history;
 
+  void _openSnapshotDetails(BuildContext context, VehicleSnapshot item) {
+    final p = AppPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: p.bg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.note ?? 'Снимок диагностики',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              Text(
+                '${item.timestamp.toLocal().toString().substring(0, 16)} • ${item.adapterName}',
+                style: TextStyle(fontSize: 12.5, color: p.textMuted),
+              ),
+              const SizedBox(height: 14),
+              AppleGroupedCard(
+                children: [
+                  AppleKeyValueRow(
+                    label: 'Пробег',
+                    value: '${item.maxMileageKm} км',
+                    monospaceValue: true,
+                  ),
+                  AppleKeyValueRow(
+                    label: 'Напряжение АКБ',
+                    value: '${item.metrics.batteryVoltageV.toStringAsFixed(1)} V',
+                    valueColor: item.metrics.batteryVoltageV < 12.0 ? p.warning : p.textPrimary,
+                  ),
+                  AppleKeyValueRow(
+                    label: 'Цепь ГРМ',
+                    value: '${item.metrics.chainPhaseAngleDeg.toStringAsFixed(1)}°',
+                    valueColor: item.metrics.chainPhaseAngleDeg <= -4.5 ? p.danger : p.ok,
+                  ),
+                  AppleKeyValueRow(
+                    label: 'DSG K1 / K2',
+                    value: '${item.metrics.dsgClutch1RemainingPct}% / ${item.metrics.dsgClutch2RemainingPct}%',
+                  ),
+                  if (item.metrics.dpfSootMassG != null)
+                    AppleKeyValueRow(
+                      label: 'Сажа DPF',
+                      value: '${item.metrics.dpfSootMassG!.toStringAsFixed(1)} г',
+                      valueColor: item.metrics.dpfSootMassG! >= 40 ? p.danger : p.ok,
+                    ),
+                ],
+              ),
+              if (item.allDtcs.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Ошибки на момент снимка (${item.allDtcs.length})',
+                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                AppleGroupedCard(
+                  children: item.allDtcs.map((d) {
+                    return ListTile(
+                      dense: true,
+                      title: Text('${d.code} • ${d.title}', style: const TextStyle(fontSize: 13.5)),
+                      subtitle: Text('${d.ecuAddress} ${d.ecuName}', style: TextStyle(fontSize: 12, color: p.textMuted)),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Оставляет не более 1 последней точки на каждую календарную дату (и макс. 6 точек),
   /// чтобы ось X и подписи значений никогда не склеивались на мобильном экране.
   List<VehicleSnapshot> _chartSnapshots(List<VehicleSnapshot> source) {
@@ -234,10 +322,18 @@ class HealthDiaryTab extends StatelessWidget {
                 '${_shortDate(item.timestamp)} • Цепь ${item.metrics.chainPhaseAngleDeg.toStringAsFixed(1)}° • DSG ${item.metrics.dsgClutch1RemainingPct}%',
                 style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
-              trailing: Text(
-                '${item.allDtcs.length} ош.',
-                style: TextStyle(fontSize: 12.5, color: p.textFaint),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${item.allDtcs.length} ош.',
+                    style: TextStyle(fontSize: 12.5, color: p.textFaint),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right, size: 18, color: p.textFaint),
+                ],
               ),
+              onTap: () => _openSnapshotDetails(context, item),
             );
           }).toList(),
         ),
